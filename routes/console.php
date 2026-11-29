@@ -34,3 +34,8 @@ Schedule::command('finance:snapshot')->dailyAt('23:55');
 
 // AI assistant chats are kept 90 days after their last message.
 Schedule::command('model:prune', ['--model' => [AssistantConversation::class]])->dailyAt('03:00');
+
+// A safety net for PayMongo QR Ph payments: catches a success whose webhook never arrived (and the
+// user never reopened the page to re-poll), by asking PayMongo directly once the QR's 30-minute
+// window has passed; expires ones that truly never got paid instead of leaving them pending forever.
+Schedule::command('paymongo:reconcile-checkouts')->everyFiveMinutes()->withoutOverlapping();
