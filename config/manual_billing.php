@@ -37,58 +37,15 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Tiers excluded from Billing/Gcash picker (slugs vs service_tiers.slug)
+    | (Historical) tiers excluded from Billing/Gcash picker on first migration
     |--------------------------------------------------------------------------
     |
-    | Still active elsewhere; omit from servicing payment UI until you are ready.
-    | Only read once, by the migration that added service_tiers.shown_on_billing; after that,
-    | super admins show or hide plans on the Plans page.
-    |
-    */
-    'billing_hidden_tier_slugs' => [
-        'premium',
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Servicing tier marketing bullets (shown on Billing/Gcash)
-    |--------------------------------------------------------------------------
-    |
-    | Keys match service_tiers.slug so copy stays centralized here.
+    | Was read exactly once, by the migration that added service_tiers.shown_on_billing, to seed
+    | which tiers started hidden. That migration has already run; this list does nothing now.
+    | Whether a plan shows on the billing page is set per-tier by super admins on the Plans page
+    | (service_tiers.shown_on_billing) — edit it there, not here.
     |
     */
-    'tier_marketing_bullets' => [
-        'basic' => [
-            '✅ Everything in Free',
-            '🧾 Full sales history with CSV export',
-            '👥 More users (see the limit above)',
-        ],
-        'standard' => [
-            '✅ Everything in Basic',
-            '🏪 Multi-store: more stores and warehouses',
-            '🔄 Stock transfers, movements and valuation',
-            '🧾 Expenses (recurring too)',
-        ],
-        'premium' => [
-            '✅ Everything in Standard',
-            '📊 Finance: P&L, cash flow, balance sheet, VAT report',
-            '📒 Supplier bills, receivables, loans and assets',
-            '✨ AI explanations and monthly business reviews',
-        ],
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Free tier marketing (shown on servicing billing — non-selectable card)
-    |--------------------------------------------------------------------------
-    */
-    'free_tier_marketing_bullets' => [
-        'Point of sale, offline selling and receipts',
-        'Unlimited products, discounts, customers and loyalty',
-        'Stock tracking, adjustments and low-stock alerts',
-        'Utang and cash drawer',
-        '1 location, 2 users, last 31 days of sales history',
-        'AI assistant for your staff',
-    ],
+    'billing_hidden_tier_slugs' => [],
 
 ];

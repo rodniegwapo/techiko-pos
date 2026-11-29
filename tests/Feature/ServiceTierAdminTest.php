@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\RoleBasedAccessControl;
+use App\Models\AppSetting;
 use App\Models\Domain;
 use App\Models\Permission;
 use App\Models\ServiceTier;
@@ -118,6 +119,52 @@ class ServiceTierAdminTest extends TestCase
             ->etc());
     }
 
+    public function test_a_plans_marketing_bullets_are_saved_trimmed_and_shown_on_billing(): void
+    {
+        $tier = $this->tier(['shown_on_billing' => true]);
+        $admin = $this->superAdmin();
+
+        $this->actingAs($admin)
+            ->put(route('service-tiers.update', $tier), $this->plan(['marketing_bullets' => ['First bullet', '  ', 'Second bullet  ', '']]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(['First bullet', 'Second bullet'], $tier->fresh()->marketing_bullets);
+
+        $this->actingAs($admin)->get(route('service-tiers.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('tiers.0.marketing_bullets', ['First bullet', 'Second bullet'])
+            ->etc());
+
+        $domain = Domain::query()->create(['name' => 'Bullet Org', 'name_slug' => 'bullet-org-'.Str::lower(Str::random(6)), 'current_service_tier_id' => $tier->id]);
+        $billingAdmin = User::factory()->create(['domain' => $domain->name_slug, 'is_super_user' => false]);
+        $billingAdmin->givePermissionTo(Permission::query()->firstOrCreate(['route_name' => 'billing.servicing.index', 'guard_name' => 'web'], ['name' => 'Servicing']));
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $this->actingAs($billingAdmin->fresh())->get(route('domains.billing.servicing.index', $domain))->assertInertia(fn (Assert $page) => $page
+            ->where('tiers.0.marketing_features', ['First bullet', 'Second bullet'])
+            ->etc());
+    }
+
+    public function test_the_free_plans_marketing_bullets_are_saved_and_shown_on_billing(): void
+    {
+        $admin = $this->superAdmin();
+
+        $this->actingAs($admin)->put(route('service-tiers.free.update'), [
+            'ai_monthly_credits' => 30, 'max_users' => null, 'max_products' => null, 'history_days' => null,
+            'marketing_bullets' => ['Free bullet one', ' ', 'Free bullet two'],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(['Free bullet one', 'Free bullet two'], FreePlan::marketingBullets());
+
+        $domain = Domain::query()->create(['name' => 'Free Org', 'name_slug' => 'free-org-'.Str::lower(Str::random(6))]);
+        $billingAdmin = User::factory()->create(['domain' => $domain->name_slug, 'is_super_user' => false]);
+        $billingAdmin->givePermissionTo(Permission::query()->firstOrCreate(['route_name' => 'billing.servicing.index', 'guard_name' => 'web'], ['name' => 'Servicing']));
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $this->actingAs($billingAdmin->fresh())->get(route('domains.billing.servicing.index', $domain))->assertInertia(fn (Assert $page) => $page
+            ->where('freeTier.marketing_features', ['Free bullet one', 'Free bullet two', FreePlan::limitsSummary()])
+            ->etc());
+    }
+
     public function test_only_super_admins_manage_plans(): void
     {
         $tier = $this->tier();
@@ -179,10 +226,44 @@ class ServiceTierAdminTest extends TestCase
             ->put(route('service-tiers.free.update'), ['ai_monthly_credits' => 50, 'max_users' => 3, 'max_products' => null, 'history_days' => null])
             ->assertSessionHasNoErrors()
             ->assertSessionHas('success');
-        $this->assertSame(['ai_monthly_credits' => 50, 'max_users' => 3, 'max_products' => null, 'history_days' => null], FreePlan::all());
+        $this->assertSame([
+            'ai_monthly_credits' => 50, 'max_users' => 3, 'max_products' => null, 'history_days' => null,
+            'marketing_bullets' => FreePlan::defaults()['marketing_bullets'],
+        ], FreePlan::all());
 
         $this->actingAs($admin)->put(route('service-tiers.free.update'), ['ai_monthly_credits' => null, 'max_users' => 0, 'history_days' => 4000])
             ->assertSessionHasErrors(['ai_monthly_credits', 'max_users', 'history_days']);
         $this->assertSame(50, FreePlan::aiCredits(), 'a rejected save changes nothing');
+    }
+
+    public function test_the_free_plans_limits_summary_bullet_tracks_real_limits_on_billing(): void
+    {
+        $this->assertSame('1 location, 2 users, last 31 days of sales history', FreePlan::limitsSummary());
+
+        $this->actingAs($this->superAdmin())
+            ->put(route('service-tiers.free.update'), ['ai_monthly_credits' => 30, 'max_users' => 2, 'max_products' => null, 'history_days' => 7])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('1 location, 2 users, last 7 days of sales history', FreePlan::limitsSummary());
+
+        $domain = Domain::query()->create(['name' => 'Summary Org', 'name_slug' => 'summary-org-'.Str::lower(Str::random(6))]);
+        $billingAdmin = User::factory()->create(['domain' => $domain->name_slug, 'is_super_user' => false]);
+        $billingAdmin->givePermissionTo(Permission::query()->firstOrCreate(['route_name' => 'billing.servicing.index', 'guard_name' => 'web'], ['name' => 'Servicing']));
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $this->actingAs($billingAdmin->fresh())->get(route('domains.billing.servicing.index', $domain))->assertInertia(fn (Assert $page) => $page
+            ->where('freeTier.marketing_features', fn ($bullets) => collect($bullets)->last() === '1 location, 2 users, last 7 days of sales history')
+            ->etc());
+    }
+
+    public function test_a_stale_saved_limits_bullet_is_dropped_in_favor_of_the_live_summary(): void
+    {
+        AppSetting::put(FreePlan::SETTING, [
+            'ai_monthly_credits' => 30, 'max_users' => 2, 'max_products' => null, 'history_days' => 31,
+            'marketing_bullets' => ['AI assistant for your staff', '1 location, 2 users, last 31 days of sales history'],
+        ]);
+
+        $this->assertSame(['AI assistant for your staff'], FreePlan::marketingBullets());
+        $this->assertSame('1 location, 2 users, last 31 days of sales history', FreePlan::limitsSummary());
     }
 }

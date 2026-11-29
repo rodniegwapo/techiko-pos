@@ -47,6 +47,8 @@ const props = defineProps({
 
 const longDate = (date) => (date ? dayjs(date).format("MMM D, YYYY") : "");
 const money = (amount) => `${props.currencySymbol}${Number(amount).toLocaleString("en-PH", { minimumFractionDigits: 2 })}`;
+/** "Standard servicing" -> "Standard": keeps the Upgrade button and its modal title from wrapping. */
+const shortTierName = (name) => (name ?? "").replace(/\s*servicing$/i, "").trim() || name;
 const limitOf = (count, max) => (max == null ? `${count ?? 0}` : `${count ?? 0} / ${max}`);
 const dueLabel = (days) => {
     if (days > 1) return `due in ${days} days`;
@@ -110,7 +112,7 @@ const openUpgrade = (tier) => {
     pay.value = {
         open: true,
         tierId: tier.id,
-        title: `Upgrade to ${tier.name}`,
+        title: `Upgrade to ${shortTierName(tier.name)}`,
         note: isPaid.value
             ? "{plan} starts right away; your paid-through date moves forward {months}."
             : "{plan} starts right away and is paid through {months} from today.",
@@ -411,7 +413,7 @@ function submit() {
                                     :data-testid="`upgrade-${tier.slug}`"
                                     @click.stop="openUpgrade(tier)"
                                 >
-                                    Upgrade to {{ tier.name }}
+                                    Upgrade to {{ shortTierName(tier.name) }}
                                 </a-button>
                                 <a-button
                                     v-else-if="canPay"

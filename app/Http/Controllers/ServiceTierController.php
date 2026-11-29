@@ -77,6 +77,7 @@ class ServiceTierController extends Controller
                 'max_users' => $tier->max_users,
                 // Days of sales history it shows (null: all of it), like a free organization without full history.
                 'history_days' => in_array('sales_history_unlimited', $tier->features ?? [], true) ? null : $freeHistoryDays,
+                'marketing_bullets' => $tier->marketing_bullets ?? [],
                 'is_active' => $tier->is_active,
                 'shown_on_billing' => $tier->shown_on_billing,
                 'sort_order' => $tier->sort_order,
@@ -106,7 +107,7 @@ class ServiceTierController extends Controller
 
     public function update(Request $request, ServiceTier $serviceTier): RedirectResponse
     {
-        // The slug stays: config (the Basic QR, marketing bullets) is keyed by it.
+        // The slug stays: config (the Basic tier's bundled QR) is keyed by it.
         $serviceTier->update($this->validated($request));
 
         return back()->with('success', "Plan \"{$serviceTier->name}\" saved.");
@@ -120,14 +121,21 @@ class ServiceTierController extends Controller
             'max_users' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'max_products' => ['nullable', 'integer', 'min:1', 'max:1000000'],
             'history_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
+            'marketing_bullets' => ['sometimes', 'array'],
+            'marketing_bullets.*' => ['nullable', 'string', 'max:200'],
         ]);
 
-        FreePlan::update([
+        $update = [
             'ai_monthly_credits' => (int) $data['ai_monthly_credits'],
             'max_users' => isset($data['max_users']) ? (int) $data['max_users'] : null,
             'max_products' => isset($data['max_products']) ? (int) $data['max_products'] : null,
             'history_days' => isset($data['history_days']) ? (int) $data['history_days'] : null,
-        ]);
+        ];
+        if (isset($data['marketing_bullets'])) {
+            $update['marketing_bullets'] = self::cleanBullets($data['marketing_bullets']);
+        }
+
+        FreePlan::update($update);
 
         return back()->with('success', 'Free plan saved.');
     }
@@ -147,12 +155,25 @@ class ServiceTierController extends Controller
             'is_active' => ['required', 'boolean'],
             'shown_on_billing' => ['required', 'boolean'],
             'sort_order' => ['required', 'integer', 'min:0', 'max:1000'],
+            'marketing_bullets' => ['sometimes', 'array'],
+            'marketing_bullets.*' => ['nullable', 'string', 'max:200'],
         ]);
 
         if (isset($data['features'])) {
             $data['features'] = array_values($data['features']);
         }
+        if (isset($data['marketing_bullets'])) {
+            $data['marketing_bullets'] = self::cleanBullets($data['marketing_bullets']);
+        }
 
         return $data;
+    }
+
+    /** Drops blank/whitespace-only lines a super admin left behind when editing the bullet list. */
+    private static function cleanBullets(array $bullets): array
+    {
+        $trimmed = array_map(fn ($line) => trim((string) $line), $bullets);
+
+        return array_values(array_filter($trimmed, fn ($line) => $line !== ''));
     }
 }
