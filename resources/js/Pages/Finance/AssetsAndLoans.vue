@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from "vue";
-import { Head, router, useForm } from "@inertiajs/vue3";
+import { Head, Link, router, useForm } from "@inertiajs/vue3";
 import dayjs from "dayjs";
 import { message } from "ant-design-vue";
 import { IconPlus, IconEdit, IconTrash } from "@tabler/icons-vue";
@@ -498,8 +498,19 @@ const investmentColumns = [
                     <a-form-item label="Account number (optional)"><a-input v-model:value="accountForm.account_number" /></a-form-item>
                 </div>
                 <a-form-item label="Customers pay into it through (optional)"
-                    :help="accountForm.errors.payment_card_type_id || 'Sales paid through this payment channel are added to the balance automatically, until you enter a new balance.'"
                     :validate-status="accountForm.errors.payment_card_type_id ? 'error' : ''">
+                    <template #help>
+                        <span v-if="accountForm.errors.payment_card_type_id">{{ accountForm.errors.payment_card_type_id }}</span>
+                        <span v-else-if="channels.length">Sales paid through this payment channel are added to the balance automatically, until you enter a new balance.</span>
+                        <span v-else>
+                            No payment channels yet.
+                            <Link v-if="hasPermission('payment-card-types.index')" :href="getRoute('payment-card-types.index')"
+                                class="font-medium text-blue-600" data-testid="add-channel-link">
+                                Add a card terminal, e-wallet or bank under Wallet → Payment channels
+                            </Link>
+                            <template v-else>Ask an admin to add a card terminal, e-wallet or bank under Wallet → Payment channels.</template>
+                        </span>
+                    </template>
                     <a-select v-model:value="accountForm.payment_card_type_id" allow-clear placeholder="Not linked" data-testid="account-channel-select"
                         :options="channels.map((c) => ({ value: c.id, label: c.location ? `${c.name} · ${c.location}` : c.name }))" />
                 </a-form-item>
