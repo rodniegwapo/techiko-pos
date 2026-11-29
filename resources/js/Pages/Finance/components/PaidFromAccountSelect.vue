@@ -1,5 +1,7 @@
 <script setup>
 import { computed, watch } from "vue";
+import { Link } from "@inertiajs/vue3";
+import { useDomainRoutes } from "@/Composables/useDomainRoutes";
 
 /**
  * Paid by bank transfer or e-wallet: which of the business's accounts the money left (optional).
@@ -12,7 +14,13 @@ const props = defineProps({
     size: { type: String, default: undefined },
 });
 
+const { getRoute } = useDomainRoutes();
+
 const TYPES_FOR_METHOD = { bank: ["bank", "other"], ewallet: ["ewallet"] };
+const ACCOUNT_NOUN = { bank: "bank account", ewallet: "e-wallet" };
+
+/** This payment method is paid from one of the business's accounts, once any exist. */
+const methodNeedsAccount = computed(() => props.form.payment_method in TYPES_FOR_METHOD);
 
 const options = computed(() => {
     const types = TYPES_FOR_METHOD[props.form.payment_method] ?? [];
@@ -55,4 +63,20 @@ watch(options, (list) => {
             data-testid="paid-from-account"
         />
     </a-form-item>
+
+    <a-alert
+        v-else-if="methodNeedsAccount"
+        type="info"
+        show-icon
+        class="mb-4 md:col-span-2"
+        data-testid="no-accounts-hint"
+    >
+        <template #message>
+            No {{ ACCOUNT_NOUN[form.payment_method] }} added yet.
+            <Link :href="getRoute('finance.balance-items.index', { tab: 'accounts' })" class="font-medium text-blue-600" data-testid="add-account-link">
+                Add one under Finance → Bank, loans &amp; equipment
+            </Link>
+            to track which account this was paid from.
+        </template>
+    </a-alert>
 </template>
