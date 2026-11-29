@@ -23,6 +23,7 @@ class ServiceTier extends Model
         'max_users' => 'integer',
         'ai_monthly_credits' => 'integer',
         'features' => 'array',
+        'marketing_bullets' => 'array',
     ];
 
     public function manualPaymentRequests(): HasMany

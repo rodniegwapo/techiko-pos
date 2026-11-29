@@ -35,10 +35,8 @@ class ManualBillingController extends Controller
         $current = $domain->current_service_tier_id ? $domain->currentServiceTier : null;
 
         $tierRows = $tiers->map(function (ServiceTier $tier) use ($current): array {
-            $slug = strtolower((string) $tier->slug);
-
             return array_merge($tier->toArray(), [
-                'marketing_features' => config('manual_billing.tier_marketing_bullets.'.$slug, []),
+                'marketing_features' => $tier->marketing_bullets ?? [],
                 // What switching to it means from the current plan (any paid plan is an upgrade from Free).
                 'relation' => match (true) {
                     $current?->id === $tier->id => 'current',
@@ -78,7 +76,7 @@ class ManualBillingController extends Controller
                 'amount' => (float) $current->amount,
             ] : null,
             'freeTier' => [
-                'marketing_features' => config('manual_billing.free_tier_marketing_bullets', []),
+                'marketing_features' => [...FreePlan::marketingBullets(), FreePlan::limitsSummary()],
                 'product_limit' => config('features.unlimited_products', true)
                     ? null
                     : FreePlan::maxProducts(),

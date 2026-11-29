@@ -16,7 +16,17 @@ class FreePlan
 {
     public const SETTING = 'free_plan';
 
-    /** @return array{ai_monthly_credits: int, max_users: ?int, max_products: ?int, history_days: ?int} */
+    /** Locations a Free organization gets; not stored (there is nothing to pick it from), unlike users/history. */
+    private const MAX_LOCATIONS = 1;
+
+    /**
+     * The old fixed copy for "1 location, 2 users, last 31 days of sales history" — dropped from
+     * marketing_bullets wherever it's found (default or already saved), since limitsSummary() now
+     * says the same thing from the real, current limits instead of a number frozen in the copy.
+     */
+    private const LEGACY_LIMITS_BULLET = '1 location, 2 users, last 31 days of sales history';
+
+    /** @return array{ai_monthly_credits: int, max_users: ?int, max_products: ?int, history_days: ?int, marketing_bullets: array<int, string>} */
     public static function defaults(): array
     {
         return [
@@ -24,18 +34,28 @@ class FreePlan
             'max_users' => DomainSubscriptionService::FREE_TIER_MAX_USERS,
             'max_products' => DomainSubscriptionService::FREE_TIER_MAX_PRODUCTS,
             'history_days' => Domain::FREE_SALES_HISTORY_DAYS,
+            // Today's marketing copy (was config manual_billing.free_tier_marketing_bullets); edited on the Plans page from here on.
+            'marketing_bullets' => [
+                'Point of sale, offline selling and receipts',
+                'Unlimited products, discounts, customers and loyalty',
+                'Stock tracking, adjustments and low-stock alerts',
+                'Utang and cash drawer',
+                'AI assistant for your staff',
+            ],
         ];
     }
 
-    /** @return array{ai_monthly_credits: int, max_users: ?int, max_products: ?int, history_days: ?int} */
+    /** @return array{ai_monthly_credits: int, max_users: ?int, max_products: ?int, history_days: ?int, marketing_bullets: array<int, string>} */
     public static function all(): array
     {
         $saved = AppSetting::get(self::SETTING, []);
+        $merged = array_replace(self::defaults(), array_intersect_key(is_array($saved) ? $saved : [], self::defaults()));
+        $merged['marketing_bullets'] = array_values(array_diff($merged['marketing_bullets'], [self::LEGACY_LIMITS_BULLET]));
 
-        return array_replace(self::defaults(), array_intersect_key(is_array($saved) ? $saved : [], self::defaults()));
+        return $merged;
     }
 
-    /** @param  array{ai_monthly_credits?: int, max_users?: ?int, max_products?: ?int, history_days?: ?int}  $limits */
+    /** @param  array{ai_monthly_credits?: int, max_users?: ?int, max_products?: ?int, history_days?: ?int, marketing_bullets?: array<int, string>}  $limits */
     public static function update(array $limits): void
     {
         AppSetting::put(self::SETTING, array_replace(self::all(), array_intersect_key($limits, self::defaults())));
@@ -59,5 +79,24 @@ class FreePlan
     public static function historyDays(): ?int
     {
         return self::all()['history_days'];
+    }
+
+    /** @return array<int, string> */
+    public static function marketingBullets(): array
+    {
+        return self::all()['marketing_bullets'];
+    }
+
+    /** "1 location, 2 users, last 31 days of sales history" — always built from the real current limits. */
+    public static function limitsSummary(): string
+    {
+        $users = self::maxUsers();
+        $days = self::historyDays();
+
+        return implode(', ', [
+            self::MAX_LOCATIONS.' location',
+            $users === null ? 'unlimited users' : "{$users} users",
+            $days === null ? 'full sales history' : "last {$days} days of sales history",
+        ]);
     }
 }

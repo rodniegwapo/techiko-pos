@@ -130,6 +130,7 @@ const blank = () => ({
     is_active: true,
     shown_on_billing: true,
     sort_order: (props.tiers.at(-1)?.sort_order ?? 0) + 1,
+    marketing_bullets: [],
 });
 
 const form = reactive({ open: false, saving: false, editing: null, errors: {}, data: blank() });
@@ -150,6 +151,7 @@ const openEdit = (tier) =>
             is_active: tier.is_active,
             shown_on_billing: tier.shown_on_billing,
             sort_order: tier.sort_order,
+            marketing_bullets: [...(tier.marketing_bullets ?? [])],
         },
     });
 
@@ -186,6 +188,7 @@ const openFree = () =>
             max_users: props.freePlan?.max_users ?? null,
             max_products: props.freePlan?.max_products ?? null,
             history_days: props.freePlan?.history_days ?? null,
+            marketing_bullets: [...(props.freePlan?.marketing_bullets ?? [])],
         },
     });
 
@@ -349,6 +352,14 @@ const saveFree = () => {
                         <template v-if="!planGating">Plans aren't enforced yet (FEATURE_PLAN_GATING is off): every organization keeps everything, and Finance is still turned on per organization.</template>
                     </p>
                 </div>
+                <div>
+                    <label class="mb-1 block text-sm font-medium text-gray-700">Marketing bullets (shown on the Billing page)</label>
+                    <div v-for="(line, idx) in form.data.marketing_bullets" :key="idx" class="mb-1 flex gap-2">
+                        <a-input v-model:value="form.data.marketing_bullets[idx]" placeholder="e.g. ✅ Everything in Standard" data-testid="plan-bullet-input" />
+                        <a-button danger type="text" @click="form.data.marketing_bullets.splice(idx, 1)">✕</a-button>
+                    </div>
+                    <a-button size="small" data-testid="add-plan-bullet" @click="form.data.marketing_bullets.push('')">+ Add bullet</a-button>
+                </div>
                 <div class="grid grid-cols-2 gap-3">
                     <label class="flex items-center gap-2 text-sm text-gray-700">
                         <a-switch v-model:checked="form.data.is_active" size="small" /> Active
@@ -414,6 +425,14 @@ const saveFree = () => {
                     <template v-if="!planGating">The user and history limits apply once plans are enforced (FEATURE_PLAN_GATING).</template>
                     <template v-if="!productLimitsOn">The product limit applies only while FEATURE_UNLIMITED_PRODUCTS is off.</template>
                 </p>
+                <div>
+                    <label class="mb-1 block text-sm font-medium text-gray-700">Marketing bullets (shown on the Billing page)</label>
+                    <div v-for="(line, idx) in freeForm.data.marketing_bullets" :key="idx" class="mb-1 flex gap-2">
+                        <a-input v-model:value="freeForm.data.marketing_bullets[idx]" placeholder="e.g. 1 location, 2 users" data-testid="free-bullet-input" />
+                        <a-button danger type="text" @click="freeForm.data.marketing_bullets.splice(idx, 1)">✕</a-button>
+                    </div>
+                    <a-button size="small" data-testid="add-free-bullet" @click="freeForm.data.marketing_bullets.push('')">+ Add bullet</a-button>
+                </div>
             </div>
         </a-modal>
     </AuthenticatedLayout>
