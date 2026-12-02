@@ -9,6 +9,7 @@ use App\Models\InventoryLocation;
 use App\Models\PaymentCardType;
 use App\Models\RegisterShift;
 use App\Support\Wallet\CashOnHand;
+use App\Support\Wallet\WalletAi;
 use App\Support\Wallet\WarehouseFund;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -73,6 +74,7 @@ class CashOnHandController extends Controller
             ->orderBy('name')->get(['id', 'name', 'type']);
 
         return Inertia::render('Wallet/CashOnHand', [
+            ...WalletAi::props($request->user()),
             'balance' => CashOnHand::balance($slug),
             'waiting' => CashOnHand::waitingToCollect($slug),
             // Today at a glance: what came in from the drawers, and what went back out to the stores.

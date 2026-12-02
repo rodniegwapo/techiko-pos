@@ -311,7 +311,7 @@ const showMobileSecondaryActions = computed(
 </script>
 
 <template>
-    <WalletLayout :title="'Payment channels'" active="balances" :active-location="activeLocation">
+    <WalletLayout :title="'Payment channels'" active="channels" :active-location="activeLocation">
             <div class="mt-6 w-full min-w-0 max-w-7xl">
                 <div class="space-y-4">
                     <div class="mb-4 grid min-w-0 max-w-full grid-cols-1 gap-3 md:max-w-7xl md:grid-cols-3">

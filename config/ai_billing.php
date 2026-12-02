@@ -15,6 +15,8 @@ return [
         'assistant' => 1,
         'finance_question' => 2,
         'finance_explain' => 2,
+        // "Explain my drawer" on Today's drawer.
+        'wallet_explain' => 2,
     ],
 
     // The Billing page and chat drawer warn from this share of the month's credits.

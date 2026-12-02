@@ -7,6 +7,7 @@ import { useHelpers } from "@/Composables/useHelpers";
 import WalletLayout from "./components/WalletLayout.vue";
 import CashMovementModal from "./components/cash/CashMovementModal.vue";
 import AllMoneyTable from "./components/balances/AllMoneyTable.vue";
+import ExplainButton from "@/Pages/Finance/components/ExplainButton.vue";
 import { MANUAL_KIND_LABELS, SYSTEM_KIND_LABELS, autoNoteLabel, movementLabel } from "./components/walletLabels";
 import { useWalletQuery } from "./composables/useWalletQuery";
 
@@ -28,9 +29,32 @@ const props = defineProps({
     /** store: this store's drawer and channels. all: every place, business-wide (managers and up). */
     view: { type: String, default: "store" },
     allMoney: { type: Object, default: null },
+    /** "Explain cash in & out": an AI key is set up and the user may ask. */
+    aiEnabled: { type: Boolean, default: false },
+    canExplainDrawer: { type: Boolean, default: false },
 });
 
 const { hasPermission } = usePermissionsV2();
+// What the page shows now (the filters the server applied), for the AI to explain.
+const explainPayload = computed(() => {
+    const f = props.view === "all" ? props.allMoney?.filters ?? {} : props.ledger?.filters ?? {};
+    return {
+        page: "cash_in_out",
+        view: props.view === "all" ? "all" : undefined,
+        date_from: f.date_from || undefined,
+        date_to: f.date_to || undefined,
+        kind: f.kind || undefined,
+        where: f.where || undefined,
+        direction: f.direction || undefined,
+        location_id: props.activeLocation?.id,
+    };
+});
+const explainSubtitle = computed(() => {
+    const f = props.view === "all" ? props.allMoney?.filters ?? {} : props.ledger?.filters ?? {};
+    const place = props.view === "all" ? "All places" : props.activeLocation?.name ?? "This store";
+    const period = f.date_from || f.date_to ? `${f.date_from ?? "start"} to ${f.date_to ?? "today"}` : "all time";
+    return `${place}, ${period}`;
+});
 const { formattedTotal } = useHelpers();
 const { locationId, keepQuery, visit, todayYmd } = useWalletQuery(() => props.activeLocation);
 // One Cash movement button; the dialog switches between what this store allows.
@@ -108,16 +132,30 @@ const pagination = computed(() => ({
 
 <template>
     <WalletLayout title="Cash in & out" active="cash-in-out" :active-location="activeLocation">
-        <a-radio-group
-            v-if="canViewAllMoney"
-            :value="view"
-            class="mb-4"
-            data-testid="cash-view"
-            @change="(e) => visit('wallet.cash-in-out', { view: e.target.value === 'all' ? 'all' : undefined })"
-        >
-            <a-radio-button value="store" data-testid="cash-view-store">This store</a-radio-button>
-            <a-radio-button value="all" data-testid="cash-view-all">All places</a-radio-button>
-        </a-radio-group>
+        <div v-if="canViewAllMoney || canExplainDrawer" class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <a-radio-group
+                v-if="canViewAllMoney"
+                :value="view"
+                data-testid="cash-view"
+                @change="(e) => visit('wallet.cash-in-out', { view: e.target.value === 'all' ? 'all' : undefined })"
+            >
+                <a-radio-button value="store" data-testid="cash-view-store">This store</a-radio-button>
+                <a-radio-button value="all" data-testid="cash-view-all">All places</a-radio-button>
+            </a-radio-group>
+            <span v-else />
+            <!-- The period's money in words: the biggest lines and who added them. -->
+            <ExplainButton
+                v-if="canExplainDrawer"
+                route-name="wallet.explain"
+                :payload="explainPayload"
+                :feature="null"
+                :ai-enabled="aiEnabled"
+                label="Explain cash in & out"
+                title="Cash in & out, in plain words"
+                :subtitle="explainSubtitle"
+                test-id="explain-cash-in-out"
+            />
+        </div>
 
         <AllMoneyTable v-if="view === 'all' && allMoney" :all-money="allMoney" :keep-query="keepQuery" />
 

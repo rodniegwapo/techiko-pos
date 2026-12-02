@@ -23,6 +23,7 @@ use App\Support\Wallet\MoneyByUser;
 use App\Support\Wallet\MoneyTimeline;
 use App\Support\Wallet\RegisterShiftService;
 use App\Support\Wallet\StoresCash;
+use App\Support\Wallet\WalletAi;
 use App\Support\Wallet\WalletLedgerViewData;
 use App\Support\Wallet\WalletLocationResolver;
 use App\Support\Wallet\WalletShiftGuard;
@@ -69,7 +70,7 @@ class WalletPagesController extends Controller
         // A cashier counts and sees what should be in the drawer, not whether their count came out
         // short or over: that, and the count history, stay with managers and whoever approves counts.
         $canApprove = RoutePermission::allows($request->user(), 'register-shifts.approve');
-        $canSeeCountResult = FinanceAccess::canManage($request->user()) || $canApprove;
+        $canSeeCountResult = FinanceAccess::canSeeCountResult($request->user());
         if (! $canSeeCountResult) {
             $cashControl = [
                 ...collect($cashControl)->reject(fn ($v, $key) => str_starts_with($key, 'bridge_'))->all(),
@@ -135,13 +136,15 @@ class WalletPagesController extends Controller
             ] : null,
             // The user's own shift: open now, or the last one they ended today.
             'myShift' => $mine ? [
-                ...$mine->load('reviewedBy:id,name')->toRow(),
+                ...($canSeeCountResult ? $mine->load('reviewedBy:id,name')->toRow() : $mine->load('reviewedBy:id,name')->toBlindRow()),
                 'figures' => $mine->isOpen() ? $shifts->figures($mine) : null,
                 // Expenses already recorded on a reopened shift, to edit when it is ended again.
                 'expenses' => $shifts->recordedExpenseRows($mine),
                 'can_reopen' => ! $mine->isOpen() && $mine->status !== RegisterShift::APPROVED
                     && RoutePermission::allows($user, 'register-shifts.reopen'),
-                'last_spot_check' => RegisterShiftService::lastSpotCheck($mine),
+                'last_spot_check' => ($check = RegisterShiftService::lastSpotCheck($mine)) && ! $canSeeCountResult
+                    ? ['variance' => null] + $check
+                    : $check,
             ] : null,
             'canSpotCheck' => RoutePermission::allows($user, 'register-shifts.spot-check'),
             // Their time clock, so opening or closing the drawer can clock them in or out too.
@@ -351,6 +354,8 @@ class WalletPagesController extends Controller
 
         return [
             'activeLocation' => ['id' => $location->id, 'name' => $location->name],
+            // The page's "Explain" button (Today's drawer has its own).
+            ...WalletAi::props($user),
             // Every peso in and out, bank and e-wallet payments included: admins, and managers for their own store.
             'canViewAllMoney' => FinanceAccess::canManage($user)
                 && (FinanceAccess::canSeeAllStores($user) || FinanceAccess::restrictedLocationId($user) === (int) $location->id),

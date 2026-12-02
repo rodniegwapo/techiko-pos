@@ -14,6 +14,7 @@ import SetOpeningModal from "./components/drawer/SetOpeningModal.vue";
 import CountCashModal from "./components/drawer/CountCashModal.vue";
 import EndShiftModal from "./components/drawer/EndShiftModal.vue";
 import ClockAlongField from "@/Pages/Sales/components/ClockAlongField.vue";
+import ExplainButton from "@/Pages/Finance/components/ExplainButton.vue";
 import { shortOver, TONE_CLASSES, SHIFT_STATUS, COUNT_KIND_LABELS } from "./components/walletLabels";
 import { useWalletQuery } from "./composables/useWalletQuery";
 import { useCashDrawerActions } from "./composables/useCashDrawerActions";
@@ -65,6 +66,9 @@ const props = defineProps({
     myTeam: { type: Array, default: null },
     /** Cash expenses can be added when ending the shift (empty without Expenses). */
     expenseCategories: { type: Array, default: () => [] },
+    /** "Explain my drawer": an AI key is set up, and the user may ask. */
+    aiEnabled: { type: Boolean, default: false },
+    canExplainDrawer: { type: Boolean, default: false },
 });
 
 const { hasPermission } = usePermissionsV2();
@@ -316,6 +320,24 @@ onBeforeUnmount(() => {
                 Last spot check {{ money(myShift.last_spot_check.counted_cash) }} at {{ dayjs(myShift.last_spot_check.at).format("h:mm A") }}<template v-if="canSeeCountResult && shortOver(myShift.last_spot_check.variance)">
                     · <span :class="TONE_CLASSES[shortOver(myShift.last_spot_check.variance).tone]">{{ shortOver(myShift.last_spot_check.variance).amount ? `${shortOver(myShift.last_spot_check.variance).label} ${money(shortOver(myShift.last_spot_check.variance).amount)}` : shortOver(myShift.last_spot_check.variance).label }}</span></template>
             </p>
+            <!-- Where your Expected comes from: the full breakdown, and the AI putting it into words. -->
+            <div v-if="myShift" class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                <a-button type="link" size="small" class="h-auto !px-0" data-testid="my-shift-breakdown" @click="viewingShift = myShift">
+                    How is Expected reached?
+                </a-button>
+                <ExplainButton
+                    v-if="canExplainDrawer"
+                    route-name="wallet.drawer.explain"
+                    :payload="{ scope: 'shift', shift_id: myShift.id }"
+                    :feature="null"
+                    :ai-enabled="aiEnabled"
+                    label="Explain my drawer"
+                    title="Your drawer in plain words"
+                    :subtitle="`Your shift, ${dayjs(myShift.business_date).format('MMM D')}`"
+                    test-id="explain-my-drawer"
+                    link
+                />
+            </div>
             <a-button v-if="myShift || canStartShift" type="link" size="small" class="mt-2 h-auto !px-0" data-testid="shift-guide-toggle" @click="showGuide = !showGuide">
                 {{ showGuide ? "Hide the steps" : "How a shift works" }}
             </a-button>
@@ -407,6 +429,18 @@ onBeforeUnmount(() => {
                 </p>
             </div>
 
+            <div v-if="canExplainDrawer && drawerByShift" class="flex justify-end">
+                <ExplainButton
+                    route-name="wallet.drawer.explain"
+                    :payload="{ scope: 'day', business_date: cashControl.business_date }"
+                    :feature="null"
+                    :ai-enabled="aiEnabled"
+                    label="Explain today's drawer"
+                    title="The store's drawer in plain words"
+                    :subtitle="`${activeLocation?.name ?? 'Store'}, ${dayjs(cashControl.business_date).format('MMM D')}`"
+                    test-id="explain-day-drawer"
+                />
+            </div>
             <p v-if="myTeam" class="m-0 text-sm text-gray-600" data-testid="my-team">
                 <template v-if="myTeam.length">Showing your team: {{ myTeam.join(", ") }}.</template>
                 <template v-else>No cashiers are assigned to you yet. A manager assigns them on the Users page.</template>
@@ -487,14 +521,18 @@ onBeforeUnmount(() => {
                 </div>
             </div>
 
-            <ShiftDetailPanel
-                :shift="viewingShift"
-                :can-approve="canApprove"
-                :show-result="canSeeCountResult"
-                :current-user-id="currentUserId"
-                @close="viewingShift = null"
-            />
         </div>
+
+        <!-- One shift in full: any shift in the table for supervisors and up, or your own from My shift. -->
+        <ShiftDetailPanel
+            :shift="viewingShift"
+            :can-approve="canApprove"
+            :show-result="canSeeCountResult"
+            :current-user-id="currentUserId"
+            :can-explain="canExplainDrawer"
+            :ai-enabled="aiEnabled"
+            @close="viewingShift = null"
+        />
 
         <a-modal
             :visible="modal === 'reopen' || modal === 'my-reopen'"

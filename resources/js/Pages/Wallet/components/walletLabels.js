@@ -69,6 +69,16 @@ export function autoNoteLabel(notes) {
     return token && AUTO_NOTE_LABELS[token] ? AUTO_NOTE_LABELS[token] : null;
 }
 
+/** What each step from Opening to Expected counts, for the "?" beside it. */
+export const EXPECTED_STEP_HINTS = {
+    opening: "The cash the drawer started the shift with.",
+    cash_sales: "Sales paid in cash, plus the cash part of split sales. GCash, card and bank payments don't go in the drawer.",
+    cash_in: "Cash put into the drawer, e.g. change added. Each one is under Counts & events.",
+    cash_out: "Cash taken out of the drawer, e.g. moved to the safe. Each one is under Counts & events.",
+    expenses: "Things paid for from the drawer, recorded when the shift ended.",
+    expected: "What should be in the drawer: Opening + Cash sales + Cash in − Cash out − Expenses.",
+};
+
 /** What a ledger line is, in plain words. */
 export function movementLabel(row) {
     const auto = autoNoteLabel(row.notes);

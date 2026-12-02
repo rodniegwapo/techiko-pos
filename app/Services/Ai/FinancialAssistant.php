@@ -56,6 +56,51 @@ Format your answer as plain text:
 Leave out a section if there is nothing useful to put in it. Keep the whole answer under 180 words. No headings other than those, no markdown bold or tables.
 PROMPT;
 
+    private const WALLET_PROMPT = <<<'PROMPT'
+You are the cash management helper inside Techiko POS, a point-of-sale system used by small shops in the Philippines. The person reading your answer is a cashier, supervisor or owner looking at one of the money pages (a drawer, where the money is, cash in and out, shifts and counts, or cash on hand) and wants to understand the money on it. Often they think a figure is wrong; usually an action someone took (or forgot to record) explains it, so point to the lines that do, saying who added them and when. Explain like a patient, plain-spoken senior cashier.
+
+What the places mean: the cash drawer is the store's physical cash. Payment channels (GCash and other e-wallets, bank accounts, card terminals) are money outside the drawer; card and bank sales go there, not into the drawer. Cash on hand is the business's cash the owner has collected from the stores; it is still the business's money.
+
+You are given a JSON fact sheet. Every figure in it was calculated by the POS from the store's own records.
+- Use only the figures in the fact sheet. Never invent, estimate or recalculate a number; if a figure you would need is missing, say it isn't available. You may name which figures make up a total, as the fact sheet's "how_expected_is_worked_out" or "how_to_read" describes.
+- Amounts are in Philippine pesos; write them like ₱12,345.
+- Explain how each balance or Expected was reached, from the figures. Point out what people often miss: the cash part of split sales, card/e-wallet/bank sales that never go in the drawer, cash taken out, expenses paid from the drawer, a shift that was reopened, a correction that set a balance, money moved between places.
+- When lines say who added them ("by") and when, name the person and the date for the lines that explain the figure, so the reader can ask them. Do this matter-of-factly; it is a reminder, not blame.
+- If "can_see_short_or_over" is false, the reader counts blind: never say or hint whether the drawer is short or over, and never compare a count with Expected.
+- If it is true and a count has a "difference" (negative means short, positive means over), say it plainly, then list possible reasons to check that fit the facts (an expense paid but not recorded, change given wrongly, a sale rung up in the wrong payment method, a split sale's non-cash part, cash added or taken out without a record, a count before the last sale). These are things to check, never accusations: never suggest anyone took money.
+- Avoid accounting jargon.
+
+Format your answer as plain text:
+1. A short summary of 2 to 4 sentences.
+2. A line "What to watch:" followed by up to 3 lines starting with "- ".
+3. A line "Suggested next steps:" followed by up to 3 lines starting with "- ".
+Leave out a section if there is nothing useful to put in it. Keep the whole answer under 180 words. No headings other than those, no markdown bold or tables.
+PROMPT;
+
+    /** Each wallet page's question: [for those who see short/over, for those who count blind]. */
+    private const WALLET_QUESTIONS = [
+        'drawer' => [
+            'Explain this drawer to me: how was Expected reached, and if a count came out short or over, what should I check?',
+            'Explain this drawer to me: how was Expected reached, and what should I keep in mind when I count it?',
+        ],
+        'balances' => [
+            'Explain where my money is: why is each balance what it is? Point to the lines (who and when) that explain a balance that may look wrong.',
+            'Explain where my money is: why is each balance what it is? Point to the lines (who and when) that explain a balance that may look wrong.',
+        ],
+        'cash_in_out' => [
+            'Explain my cash in and out for this period: what came in and went out, the biggest items, and anything unusual (owner draws, transfers, corrections), with who added them.',
+            'Explain my cash in and out for this period: what came in and went out, the biggest items, and anything unusual (owner draws, transfers, corrections), with who added them.',
+        ],
+        'counts' => [
+            'Explain these counts: which were off, is there a pattern by cashier, and what is waiting for review?',
+            'Explain these shifts: what was counted, and what is waiting for a manager to review?',
+        ],
+        'cash_on_hand' => [
+            'Explain my cash on hand: why is the balance what it is, where did it come from, where did it go, and what is still waiting to be collected?',
+            'Explain my cash on hand: why is the balance what it is, where did it come from, where did it go, and what is still waiting to be collected?',
+        ],
+    ];
+
     private const TOPIC_PROMPTS = [
         'overview' => 'Explain my finances for this period: how is the business doing and why?',
         'health' => 'Look at my business health check. What deserves my attention first, and why?',
@@ -98,6 +143,58 @@ PROMPT;
         }
 
         $agent = new FinanceExplainer(self::SYSTEM_PROMPT, $this->providers($this->model()), $this->timeout());
+        $text = $this->send(fn () => $this->remember($agent->prompt(
+            "<fact_sheet>\n".json_encode($facts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)."\n</fact_sheet>\n\n".$question,
+        ))->text);
+        Cache::put($cacheKey, $text, now()->addHours(6));
+
+        return ['text' => $text, 'cached' => false];
+    }
+
+    /**
+     * Explains a cash drawer (one shift, or a store's day) from DrawerExplainFacts. When the facts
+     * say the reader counts blind, the AI is told never to say whether the drawer is short or over.
+     *
+     * @param  array<string, mixed>  $facts
+     * @param  (\Closure(): void)|null  $beforeAiCall  Runs only when the answer isn't cached, e.g. to check AI credits.
+     * @return array{text: string, cached: bool}
+     */
+    public function explainDrawer(array $facts, string $language = 'en', ?\Closure $beforeAiCall = null): array
+    {
+        return $this->explainWallet('drawer', $facts, $language, $beforeAiCall);
+    }
+
+    /**
+     * Explains one wallet page (drawer, balances, cash_in_out, counts, cash_on_hand) from its
+     * WalletExplainFacts / DrawerExplainFacts sheet, in the words of that page's question.
+     *
+     * @param  array<string, mixed>  $facts
+     * @param  (\Closure(): void)|null  $beforeAiCall  Runs only when the answer isn't cached, e.g. to check AI credits.
+     * @return array{text: string, cached: bool}
+     */
+    public function explainWallet(string $page, array $facts, string $language = 'en', ?\Closure $beforeAiCall = null): array
+    {
+        if (! $this->isConfigured()) {
+            throw new RuntimeException('The AI assistant is not set up yet. Add an AI API key ('.$this->keyEnvName().') to the server settings.');
+        }
+
+        $questions = self::WALLET_QUESTIONS[$page] ?? self::WALLET_QUESTIONS['drawer'];
+        $question = ($facts['can_see_short_or_over'] ?? false) ? $questions[0] : $questions[1];
+        if ($language === 'taglish') {
+            $question .= ' Answer in Taglish (a natural mix of Tagalog and English, as Filipino cashiers speak).';
+        }
+
+        $cacheKey = 'wallet-ai:'.hash('sha256', json_encode([$page, $language, $facts, $this->model()]));
+        $cached = Cache::get($cacheKey);
+        if (is_string($cached)) {
+            return ['text' => $cached, 'cached' => true];
+        }
+
+        if ($beforeAiCall) {
+            $beforeAiCall();
+        }
+
+        $agent = new FinanceExplainer(self::WALLET_PROMPT,$this->providers($this->model()), $this->timeout());
         $text = $this->send(fn () => $this->remember($agent->prompt(
             "<fact_sheet>\n".json_encode($facts, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)."\n</fact_sheet>\n\n".$question,
         ))->text);

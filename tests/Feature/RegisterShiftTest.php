@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Ai\Agents\FinanceExplainer;
 use App\Http\Middleware\RoleBasedAccessControl;
 use App\Http\Middleware\UserPermissionCheckMiddleware;
 use App\Models\Category;
@@ -31,6 +32,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Ai\Prompts\AgentPrompt;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -406,6 +408,75 @@ class RegisterShiftTest extends TestCase
             ->firstWhere('id', $shift->id);
         $this->assertCount(1, $row['recorded_expenses']);
         $this->assertEquals(250, $row['recorded_expenses'][0]['amount']);
+    }
+
+    public function test_a_cashier_opening_their_shift_sees_what_should_be_there_but_not_short_or_over(): void
+    {
+        $ana = $this->user('cashier', 4);
+        $boss = $this->user('manager', 3);
+        $this->start($ana, 100);
+        $this->end($ana, $this->shiftOf($ana), 90);
+        $shift = $this->shiftOf($ana);
+
+        $this->actingAs($ana)->getJson($this->url('register-shifts.show', ['registerShift' => $shift->id]))
+            ->assertOk()
+            ->assertJsonPath('shift.variance', null)
+            ->assertJsonPath('counts.0.variance', null)
+            ->assertJsonPath('counts.0.expected_cash', null)
+            ->assertJsonPath('figures.expected_cash', 100);
+
+        $this->actingAs($boss)->getJson($this->url('register-shifts.show', ['registerShift' => $shift->id]))
+            ->assertOk()
+            ->assertJsonPath('shift.variance', fn ($v) => (float) $v === -10.0)
+            ->assertJsonPath('counts.0.variance', fn ($v) => (float) $v === -10.0);
+    }
+
+    public function test_the_ai_explains_a_drawer_without_telling_a_blind_counter_short_or_over(): void
+    {
+        config([
+            'services.finance_ai.provider' => 'gemini',
+            'ai.providers.gemini.key' => 'test-key',
+            'ai_billing.free_monthly_credits' => 10,
+            'cache.default' => 'array',
+        ]);
+        FinanceExplainer::fake(['Your drawer started with ₱100.', 'You are ₱10 short.']);
+        $ana = $this->user('cashier', 4);
+        $boss = $this->user('manager', 3);
+        $this->start($ana, 100);
+        $this->end($ana, $this->shiftOf($ana), 90);
+        $shift = $this->shiftOf($ana);
+        $explain = fn (User $who) => $this->actingAs($who)->postJson($this->url('wallet.drawer.explain'), ['scope' => 'shift', 'shift_id' => $shift->id]);
+
+        // The cashier: how Expected is reached, with no count compared and nothing short or over.
+        $explain($ana)->assertOk()->assertJsonPath('cached', false)->assertJsonPath('text', 'Your drawer started with ₱100.');
+        FinanceExplainer::assertPrompted(fn (AgentPrompt $p) => $p->contains('"can_see_short_or_over": false')
+            && ! $p->contains('"difference"') && ! $p->contains('"expected_then"'));
+
+        // A manager: the difference, to explain what to check.
+        $explain($boss)->assertOk()->assertJsonPath('text', 'You are ₱10 short.');
+        FinanceExplainer::assertPrompted(fn (AgentPrompt $p) => $p->contains('"can_see_short_or_over": true') && $p->contains('"difference": -10'));
+
+        // Asked again: the cached answer, free.
+        $credits = $explain($ana)->assertOk()->assertJsonPath('cached', true)->json('credits_remaining');
+        $this->assertSame($credits, $explain($ana)->json('credits_remaining'));
+        FinanceExplainer::assertPromptedTimes(2);
+    }
+
+    public function test_the_ai_explains_only_drawers_the_user_may_see(): void
+    {
+        config(['services.finance_ai.provider' => 'gemini', 'ai.providers.gemini.key' => 'test-key', 'cache.default' => 'array']);
+        FinanceExplainer::fake()->preventStrayPrompts();
+        $ana = $this->user('cashier', 5);
+        $ben = $this->user('cashier', 5);
+        $this->start($ben, 100);
+
+        // Another cashier's shift, or the store's whole day: not for a cashier.
+        $this->actingAs($ana)->postJson($this->url('wallet.drawer.explain'), ['scope' => 'shift', 'shift_id' => $this->shiftOf($ben)->id])->assertNotFound();
+        $this->actingAs($ana)->postJson($this->url('wallet.drawer.explain'), ['scope' => 'day'])->assertForbidden();
+
+        // No AI key set up: said plainly, nothing asked.
+        config(['ai.providers.gemini.key' => null]);
+        $this->actingAs($ben)->postJson($this->url('wallet.drawer.explain'), ['scope' => 'shift', 'shift_id' => $this->shiftOf($ben)->id])->assertStatus(503);
     }
 
     public function test_a_manager_recounts_an_earlier_days_shift_without_reopening_it(): void

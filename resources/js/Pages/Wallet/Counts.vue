@@ -6,6 +6,7 @@ import WalletLayout from "./components/WalletLayout.vue";
 import StoreCountsByDay from "./components/history/StoreCountsByDay.vue";
 import ShiftReviewButtons from "./components/shifts/ShiftReviewButtons.vue";
 import ShiftDetailPanel from "./components/shifts/ShiftDetailPanel.vue";
+import ExplainButton from "@/Pages/Finance/components/ExplainButton.vue";
 import IconTooltip from "@/Components/buttons/IconTooltip.vue";
 import { IconEye } from "@tabler/icons-vue";
 import { shortOver, TONE_CLASSES, SHIFT_STATUS } from "./components/walletLabels";
@@ -34,7 +35,23 @@ const props = defineProps({
     cashControl: { type: Object, default: null },
     closedShifts: { type: Object, default: null },
     activeLocation: { type: Object, default: null },
+    /** "Explain these counts": an AI key is set up and the user may ask. */
+    aiEnabled: { type: Boolean, default: false },
+    canExplainDrawer: { type: Boolean, default: false },
 });
+// The view and filters on screen now, for the AI to explain.
+const explainPayload = computed(() =>
+    props.view === "store"
+        ? {
+              page: "counts",
+              view: "store",
+              business_date: props.cashControl?.business_date,
+              date_from: props.closedShifts?.filters?.date_from || undefined,
+              date_to: props.closedShifts?.filters?.date_to || undefined,
+              location_id: props.activeLocation?.id,
+          }
+        : { page: "counts", view: "shifts", status: props.status, location_id: props.activeLocation?.id },
+);
 
 const { formattedTotal } = useHelpers();
 const { visit } = useWalletQuery(() => props.activeLocation);
@@ -93,6 +110,18 @@ const viewing = ref(null);
             <a-radio-button value="store" data-testid="counts-view-store">Store counts</a-radio-button>
         </a-radio-group>
 
+        <div v-if="view === 'store' && canExplainDrawer" class="mb-3 flex justify-end">
+            <ExplainButton
+                route-name="wallet.explain"
+                :payload="explainPayload"
+                :feature="null"
+                :ai-enabled="aiEnabled"
+                label="Explain these counts"
+                title="The store's counts, in plain words"
+                :subtitle="activeLocation?.name"
+                test-id="explain-counts"
+            />
+        </div>
         <StoreCountsByDay
             v-if="view === 'store'"
             :cash-control="cashControl"
@@ -112,7 +141,20 @@ const viewing = ref(null);
                         {{ filterLabel(f) }}
                     </a-radio-button>
                 </a-radio-group>
-                <span v-if="activeLocation" class="text-sm text-gray-500">{{ activeLocation.name }}</span>
+                <div class="flex items-center gap-3">
+                    <span v-if="activeLocation" class="text-sm text-gray-500">{{ activeLocation.name }}</span>
+                    <ExplainButton
+                        v-if="canExplainDrawer"
+                        route-name="wallet.explain"
+                        :payload="explainPayload"
+                        :feature="null"
+                        :ai-enabled="aiEnabled"
+                        label="Explain these counts"
+                        title="These shifts, in plain words"
+                        :subtitle="activeLocation?.name"
+                        test-id="explain-counts"
+                    />
+                </div>
             </div>
 
             <p v-if="status === 'needs_review'" class="mb-3 text-sm text-gray-600">

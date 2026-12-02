@@ -31,6 +31,9 @@ class RoutePermission
         // A shift's sales, cash lines and counts open from Shifts & counts.
         'register-shifts.show' => ['register-shifts.index'],
         'payment-card-types.details' => ['payment-card-types.money'],
+        // "Explain" on the other wallet pages: whoever may ask about their drawer; the controller
+        // then checks the page's own permission.
+        'wallet.explain' => ['wallet.drawer.explain'],
         'billing.gcash.legacy' => ['billing.servicing.index'],
     ];
 

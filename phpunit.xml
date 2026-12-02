@@ -26,6 +26,10 @@
         <!-- Dine-in and every business type are open in tests; ComingSoonFeaturesTest turns them off. -->
         <env name="FEATURE_DINE_IN" value="true" force="true"/>
         <env name="FEATURE_BUSINESS_TYPES" value="all" force="true"/>
+        <!-- Tests never call a real AI provider: no key, whatever .env says. A test that needs AI sets a fake key and fakes the agent. -->
+        <env name="GEMINI_API_KEY" value="" force="true"/>
+        <env name="OPENAI_API_KEY" value="" force="true"/>
+        <env name="ANTHROPIC_API_KEY" value="" force="true"/>
         <!-- <env name="DB_CONNECTION" value="sqlite"/> -->
         <!-- <env name="DB_DATABASE" value=":memory:"/> -->
         <env name="MAIL_MAILER" value="array"/>

@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Domains;
 use App\Http\Controllers\Controller;
 use App\Models\Domain;
 use App\Models\RegisterShift;
-use App\Models\WalletCashMovement;
 use App\Services\TimeclockService;
 use App\Support\FinanceAccess;
 use App\Support\RouteFeature;
@@ -178,52 +177,9 @@ class RegisterShiftController extends Controller
         $this->ensureInDomain($request, $domain, $registerShift);
         // A supervisor opens her team's shifts only.
         abort_unless(RegisterShift::query()->whereKey($registerShift->id)->visibleTo($request->user())->exists(), 404);
-        $registerShift->load(['user:id,name', 'reviewedBy:id,name', 'location:id,name']);
 
-        return response()->json([
-            'shift' => $registerShift->toRow(),
-            'figures' => $this->shifts->figures($registerShift),
-            'sales' => $registerShift->sales()
-                ->with('paymentCardType:id,name')
-                ->orderBy('transaction_date')
-                ->get(['id', 'invoice_number', 'transaction_date', 'payment_method', 'payment_card_type_id', 'grand_total', 'payment_status'])
-                ->map(fn ($s) => [
-                    'id' => $s->id,
-                    'invoice_number' => $s->invoice_number,
-                    'at' => $s->transaction_date ? Carbon::parse($s->transaction_date)->toIso8601String() : null,
-                    'method' => $s->payment_method,
-                    'channel' => $s->paymentCardType?->name,
-                    'total' => (float) $s->grand_total,
-                    'status' => $s->payment_status,
-                ]),
-            'cash_lines' => WalletCashMovement::query()
-                ->where('register_shift_id', $registerShift->id)
-                ->whereNotIn('kind', [WalletCashMovement::KIND_SALE_PAYMENT, WalletCashMovement::KIND_SALE_VOID])
-                ->where(fn ($q) => $q->whereNull('notes')->orWhere('notes', 'not like', 'AUTO_CC_%'))
-                ->orderBy('created_at')
-                ->get(['id', 'kind', 'direction', 'amount', 'notes', 'payment_card_type_id', 'created_at']),
-            'counts' => $registerShift->countSubmissions()->with(['countedBy:id,name'])->orderBy('counted_at')->get()
-                ->map(fn ($c) => [
-                    'id' => $c->id,
-                    'counted_cash' => $c->counted_cash,
-                    'expected_cash' => $c->expected_cash_snapshot,
-                    'variance' => $c->variance_snapshot,
-                    'notes' => $c->notes,
-                    // spot_check during the shift, or shift: the count it ended with.
-                    'kind' => $c->kind,
-                    'counted_by' => $c->countedBy?->name,
-                    'counted_at' => $c->counted_at?->toIso8601String(),
-                    'approved_at' => $c->approved_at?->toIso8601String(),
-                ]),
-            'reopens' => $registerShift->reopenLogs()->with('reopenedBy:id,name')->orderBy('created_at')->get()
-                ->map(fn ($l) => [
-                    'id' => $l->id,
-                    'by' => $l->reopenedBy?->name,
-                    'at' => $l->created_at?->toIso8601String(),
-                    'reason' => $l->reason,
-                    'before' => $l->before,
-                ]),
-        ]);
+        // Someone who counts blind sees what should have been there, not how far off the count was.
+        return response()->json($this->shifts->detail($registerShift, FinanceAccess::canSeeCountResult($request->user())));
     }
 
     /** Who took in what today (or on business_date), by where the money went. */

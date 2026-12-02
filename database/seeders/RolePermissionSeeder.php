@@ -68,6 +68,7 @@ class RolePermissionSeeder extends Seeder
             'payment-card-types.money',
             'wallet-cash-ledger.index',
             'wallet.money-movement',
+            'wallet.drawer.explain',
             'wallet-cash-ledger.store',
             'wallet-cash-ledger.opening-cash.store',
             'wallet-cash-ledger.counted-cash.store',
@@ -491,6 +492,7 @@ class RolePermissionSeeder extends Seeder
             'payment-card-types.money',
             'wallet-cash-ledger.index',
             'wallet.money-movement',
+            'wallet.drawer.explain',
             'wallet-cash-ledger.store',
             'wallet-cash-ledger.opening-cash.store',
             'wallet-cash-ledger.counted-cash.store',
@@ -811,6 +813,7 @@ class RolePermissionSeeder extends Seeder
             'payment-card-types.money',
             'wallet-cash-ledger.index',
             'wallet.money-movement',
+            'wallet.drawer.explain',
             'wallet-cash-ledger.store',
             'wallet-cash-ledger.opening-cash.store',
             'wallet-cash-ledger.counted-cash.store',
@@ -1082,6 +1085,7 @@ class RolePermissionSeeder extends Seeder
             'wallet-cash-ledger.reopen-shift',
             // Today's drawer: their own shift, and View details of who holds what
             'wallet.money-movement',
+            'wallet.drawer.explain',
             // Cashier shifts and Counted money
             'register-shifts.start',
             'register-shifts.end',
@@ -1278,6 +1282,7 @@ class RolePermissionSeeder extends Seeder
             'wallet-cash-ledger.opening-cash.store',
             // Today's drawer: count the cash and end the shift (they see Expected, not short/over)
             'wallet.money-movement',
+            'wallet.drawer.explain',
             'wallet-cash-ledger.counted-cash.store',
             'wallet-cash-ledger.end-shift',
             // Anyone on the till can reopen a shift (several drawers share a store); every reopen is logged

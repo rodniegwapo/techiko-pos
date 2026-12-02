@@ -6,7 +6,8 @@ import dayjs from "dayjs";
 import { notification } from "ant-design-vue";
 import { useDomainRoutes } from "@/Composables/useDomainRoutes";
 import { useHelpers } from "@/Composables/useHelpers";
-import { shortOver, TONE_CLASSES, SHIFT_STATUS, COUNT_KIND_LABELS, movementLabel } from "../walletLabels";
+import { shortOver, TONE_CLASSES, SHIFT_STATUS, COUNT_KIND_LABELS, EXPECTED_STEP_HINTS, movementLabel } from "../walletLabels";
+import ExplainButton from "@/Pages/Finance/components/ExplainButton.vue";
 import { firstValidationMessage } from "../../composables/useCashDrawerActions";
 import ShiftReviewButtons from "./ShiftReviewButtons.vue";
 
@@ -23,6 +24,9 @@ const props = defineProps({
     /** Short or over: for managers and whoever approves counts. */
     showResult: { type: Boolean, default: true },
     currentUserId: { type: Number, default: null },
+    /** "Explain this shift" with AI: the user may ask, and an AI key is set up. */
+    canExplain: { type: Boolean, default: false },
+    aiEnabled: { type: Boolean, default: false },
 });
 const emit = defineEmits(["close"]);
 
@@ -60,6 +64,18 @@ const isOpen = computed(() => row.value.status === "open");
 // Ended: what it was counted against. Open: what should be there now.
 const expected = computed(() => (isOpen.value ? figures.value?.expected_cash : row.value.expected_cash));
 const result = computed(() => (!isOpen.value && props.showResult ? shortOver(row.value.variance) : null));
+// Opening to Expected, one line each, with what each counts on hover.
+const steps = computed(() => {
+    const f = figures.value;
+    if (!f) return [];
+    return [
+        { key: "opening", label: "Opening", sign: "", amount: f.opening_cash, tone: "" },
+        { key: "cash_sales", label: "+ Cash sales", sign: "+ ", amount: f.paid_cash_sales, tone: "text-green-700" },
+        { key: "cash_in", label: "+ Cash in", sign: "+ ", amount: f.manual_in, tone: "text-green-700" },
+        { key: "cash_out", label: "− Cash out", sign: "− ", amount: f.manual_out, tone: "text-red-700" },
+        { key: "expenses", label: "− Expenses", sign: "− ", amount: f.expenses ?? 0, tone: "text-red-700" },
+    ];
+});
 
 const timeline = computed(() => {
     const d = detail.value;
@@ -75,7 +91,8 @@ const timeline = computed(() => {
         })),
         ...(d.counts ?? []).map((c) => ({
             at: c.counted_at,
-            title: `${COUNT_KIND_LABELS[c.kind] ?? "Count"}: counted ${money(c.counted_cash)} of ${money(c.expected_cash)}`,
+            // Counting blind: the server leaves out what it was compared with.
+            title: `${COUNT_KIND_LABELS[c.kind] ?? "Count"}: counted ${money(c.counted_cash)}${c.expected_cash != null ? ` of ${money(c.expected_cash)}` : ""}`,
             by: c.counted_by,
             note: c.notes,
             result: props.showResult ? shortOver(c.variance) : null,
@@ -115,15 +132,33 @@ const showSales = ref(false);
 
                 <!-- How Expected is reached, and what was counted -->
                 <section v-if="figures" class="rounded-lg border border-gray-200" data-testid="shift-sheet">
-                    <div class="border-b border-gray-100 px-4 py-2 text-xs font-semibold uppercase text-gray-500">What should be in the drawer</div>
-                    <div class="flex flex-col gap-1 px-4 py-3 text-sm">
-                        <div class="flex justify-between"><span class="text-gray-600">Opening</span><span class="font-mono tabular-nums">{{ money(figures.opening_cash) }}</span></div>
-                        <div class="flex justify-between"><span class="text-gray-600">+ Cash sales</span><span class="font-mono tabular-nums text-green-700">+ {{ money(figures.paid_cash_sales) }}</span></div>
-                        <div class="flex justify-between"><span class="text-gray-600">+ Cash in</span><span class="font-mono tabular-nums text-green-700">+ {{ money(figures.manual_in) }}</span></div>
-                        <div class="flex justify-between"><span class="text-gray-600">− Cash out</span><span class="font-mono tabular-nums text-red-700">− {{ money(figures.manual_out) }}</span></div>
-                        <div class="flex justify-between"><span class="text-gray-600">− Expenses</span><span class="font-mono tabular-nums text-red-700">− {{ money(figures.expenses ?? 0) }}</span></div>
+                    <div class="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-2">
+                        <span class="text-xs font-semibold uppercase text-gray-500">What should be in the drawer</span>
+                        <ExplainButton
+                            v-if="canExplain && row.id"
+                            route-name="wallet.drawer.explain"
+                            :payload="{ scope: 'shift', shift_id: row.id }"
+                            :feature="null"
+                            :ai-enabled="aiEnabled"
+                            label="Explain this shift"
+                            title="This shift in plain words"
+                            :subtitle="`${row.user?.name ?? 'Shift'}, ${dayjs(row.business_date).format('MMM D')}`"
+                            test-id="explain-shift"
+                            link
+                        />
+                    </div>
+                    <div class="flex flex-col gap-1 px-4 py-3 text-sm" data-testid="shift-sheet-steps">
+                        <div v-for="step in steps" :key="step.key" class="flex justify-between">
+                            <a-tooltip :title="EXPECTED_STEP_HINTS[step.key]">
+                                <span class="cursor-help text-gray-600 underline decoration-gray-300 decoration-dotted underline-offset-2">{{ step.label }}</span>
+                            </a-tooltip>
+                            <span class="font-mono tabular-nums" :class="step.tone">{{ step.sign }}{{ money(step.amount) }}</span>
+                        </div>
                         <div class="mt-1 flex justify-between border-t border-gray-100 pt-2 font-semibold">
-                            <span>= Expected</span><span class="font-mono tabular-nums" data-testid="shift-sheet-expected">{{ money(expected) }}</span>
+                            <a-tooltip :title="EXPECTED_STEP_HINTS.expected">
+                                <span class="cursor-help">= Expected</span>
+                            </a-tooltip>
+                            <span class="font-mono tabular-nums" data-testid="shift-sheet-expected">{{ money(expected) }}</span>
                         </div>
                         <div v-if="!isOpen" class="flex justify-between font-semibold">
                             <span>Counted</span><span class="font-mono tabular-nums">{{ money(row.counted_cash) }}</span>
@@ -170,7 +205,7 @@ const showSales = ref(false);
                     <div v-if="showSales" class="mt-2 max-h-60 overflow-y-auto">
                         <p v-if="!detail.sales.length" class="m-0 text-xs text-gray-500">None.</p>
                         <div v-for="s in detail.sales" :key="s.id" class="flex justify-between gap-2 border-b border-gray-100 py-1 text-sm">
-                            <span>{{ s.at ? dayjs(s.at).format("h:mm A") : "" }} · {{ s.invoice_number }} · {{ s.channel || s.method }}<template v-if="s.status !== 'paid'"> · {{ s.status }}</template></span>
+                            <span>{{ s.at ? dayjs(s.at).format("h:mm A") : "" }} · {{ s.invoice_number }} · {{ s.channel || s.method }}<template v-if="s.method === 'split'"> ({{ money(s.cash_part) }} cash in the drawer)</template><template v-if="s.status !== 'paid'"> · {{ s.status }}</template></span>
                             <span class="font-mono tabular-nums">{{ money(s.total) }}</span>
                         </div>
                     </div>

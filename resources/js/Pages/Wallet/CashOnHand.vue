@@ -7,6 +7,7 @@ import { useDomainRoutes } from "@/Composables/useDomainRoutes";
 import { useHelpers } from "@/Composables/useHelpers";
 import WalletLayout from "./components/WalletLayout.vue";
 import CollectShiftModal from "./components/cash/CollectShiftModal.vue";
+import ExplainButton from "@/Pages/Finance/components/ExplainButton.vue";
 import IconTooltip from "@/Components/buttons/IconTooltip.vue";
 import { IconCash } from "@tabler/icons-vue";
 import { CASH_ON_HAND_KIND_LABELS } from "./components/walletLabels";
@@ -28,6 +29,9 @@ const props = defineProps({
     /** [{ id, name, balance }]: each warehouse's cash fund, for "Back to Cash on hand". */
     warehouses: { type: Array, default: () => [] },
     filters: { type: Object, default: () => ({}) },
+    /** "Explain cash on hand": an AI key is set up and the user may ask. */
+    aiEnabled: { type: Boolean, default: false },
+    canExplainDrawer: { type: Boolean, default: false },
 });
 
 const { getRoute } = useDomainRoutes();
@@ -243,7 +247,21 @@ function changePage(p) {
 
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div class="text-sm font-semibold text-gray-800">History</div>
-            <a-range-picker v-model:value="range" :allow-clear="false" @change="filter" />
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- The balance in words: where it came from, where it went, and who moved it. -->
+                <ExplainButton
+                    v-if="canExplainDrawer"
+                    route-name="wallet.explain"
+                    :payload="{ page: 'cash_on_hand', date_from: filters.date_from, date_to: filters.date_to }"
+                    :feature="null"
+                    :ai-enabled="aiEnabled"
+                    label="Explain cash on hand"
+                    title="Cash on hand, in plain words"
+                    :subtitle="`${filters.date_from ?? ''} to ${filters.date_to ?? ''}`"
+                    test-id="explain-cash-on-hand"
+                />
+                <a-range-picker v-model:value="range" :allow-clear="false" @change="filter" />
+            </div>
         </div>
         <div class="overflow-x-auto rounded-lg border border-gray-200 bg-white">
             <a-table

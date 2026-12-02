@@ -30,6 +30,15 @@ class FinanceAccess
         return $level !== null && $level <= 4;
     }
 
+    /**
+     * Whether a count came out short or over: managers and whoever approves counts. Cashiers count
+     * blind; they see what should be in the drawer, never how far off their count was.
+     */
+    public static function canSeeCountResult(?User $user): bool
+    {
+        return self::canManage($user) || ($user !== null && RoutePermission::allows($user, 'register-shifts.approve'));
+    }
+
     /** Admins work across every store and business-wide; managers only their own store. */
     public static function canSeeAllStores(?User $user): bool
     {
