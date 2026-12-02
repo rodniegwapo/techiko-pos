@@ -3,10 +3,13 @@
 namespace App\Services\Sales;
 
 use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Models\SalePayment;
 use App\Models\User;
 use App\Services\Reports\ProfitAndLossService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Completed sales (anything past the open-cart "pending" state) and their totals, as the Sales
@@ -51,16 +54,30 @@ class SalesHistoryQuery
      *
      * @return array{sales_count: int, gross: float, discounts: float, vat: float, net: float, sales_with_voids: int, voided_sales: int, cogs?: float, profit?: float, items_missing_cost?: int}
      */
-    public static function summary(Builder $query, bool $withProfit): array
+    public static function summary(Builder $query, bool $withProfit, ?string $paymentMethod = null): array
     {
         $counted = (clone $query)->where('payment_status', '!=', 'voided');
 
-        $totals = (clone $counted)
+        // Filtered to one way of paying, a split sale counts only for its part paid that way (as
+        // SalePayment::totalFor does), so the other parts of it aren't added in.
+        $share = '1';
+        $totalsQuery = clone $counted;
+        if ($paymentMethod !== null && $paymentMethod !== 'split') {
+            $parts = SalePayment::query()
+                ->select('sale_id')
+                ->selectRaw('SUM(amount) as part')
+                ->where('method', $paymentMethod)
+                ->groupBy('sale_id');
+            $totalsQuery->leftJoinSub($parts, 'method_parts', 'method_parts.sale_id', '=', 'sales.id');
+            $share = "(CASE WHEN sales.payment_method = 'split' THEN COALESCE(method_parts.part, 0) / NULLIF(sales.grand_total, 0) ELSE 1 END)";
+        }
+
+        $totals = (clone $totalsQuery)
             ->selectRaw('COUNT(*) as sales_count')
-            ->selectRaw('COALESCE(SUM(total_amount), 0) as gross')
-            ->selectRaw('COALESCE(SUM(discount_amount), 0) as discounts')
-            ->selectRaw('COALESCE(SUM(tax_amount), 0) as vat')
-            ->selectRaw('COALESCE(SUM(grand_total), 0) as net')
+            ->selectRaw("COALESCE(SUM(sales.total_amount * {$share}), 0) as gross")
+            ->selectRaw("COALESCE(SUM(sales.discount_amount * {$share}), 0) as discounts")
+            ->selectRaw("COALESCE(SUM(sales.tax_amount * {$share}), 0) as vat")
+            ->selectRaw("COALESCE(SUM(sales.grand_total * {$share}), 0) as net")
             ->first();
 
         $summary = [
@@ -76,6 +93,19 @@ class SalesHistoryQuery
         if ($withProfit) {
             // Voided sales are excluded; voided lines are soft-deleted, so they drop out on their own.
             ['cogs' => $cogs, 'items_missing_cost' => $missingCost] = ProfitAndLossService::costOfGoodsSold($counted);
+            if ($share !== '1') {
+                // Each split sale's item costs count in the same share as its money.
+                $cogs = (float) SaleItem::query()
+                    ->joinSub(
+                        (clone $totalsQuery)->select('sales.id')->selectRaw("{$share} as share"),
+                        'shares',
+                        'shares.id',
+                        '=',
+                        'sale_items.sale_id'
+                    )
+                    ->whereNotNull('sale_items.unit_cost')
+                    ->sum(DB::raw('sale_items.unit_cost * sale_items.quantity * COALESCE(shares.share, 0)'));
+            }
             $summary += [
                 'cogs' => round($cogs, 2),
                 'profit' => round((float) $totals->net - (float) $totals->vat - $cogs, 2),

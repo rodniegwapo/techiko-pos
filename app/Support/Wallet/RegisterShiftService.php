@@ -86,6 +86,22 @@ class RegisterShiftService
     }
 
     /**
+     * recordedExpenses() as the end-shift form takes them (an open shift only: an ended one isn't
+     * ended again).
+     *
+     * @return list<array{id: int, expense_category_id: int, amount: float, description: ?string}>
+     */
+    public function recordedExpenseRows(RegisterShift $shift): array
+    {
+        return $shift->isOpen() ? $this->recordedExpenses($shift)->map(fn (Expense $e) => [
+            'id' => (int) $e->id,
+            'expense_category_id' => (int) $e->expense_category_id,
+            'amount' => (float) $e->amount,
+            'description' => $e->description,
+        ])->values()->all() : [];
+    }
+
+    /**
      * What this person's drawer still holds from their last shift ended today: its count, less what
      * the owner collected to Cash on hand. Null before their first shift of the day.
      */

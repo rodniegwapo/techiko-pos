@@ -59,7 +59,12 @@ class PurchaseOrderController extends Controller
         ]);
 
         $orders = PurchaseOrder::query()->forDomain($slug)
-            ->with(['supplier:id,name', 'location:id,name', 'lines.product:id,name,SKU', 'bill:id,purchase_order_id,amount,paid_amount'])
+            ->with([
+                'supplier:id,name', 'location:id,name', 'lines.product:id,name,SKU', 'bill:id,purchase_order_id,amount,paid_amount',
+                // Where the money came from, shown under the total once the order is past draft.
+                'bill.payments' => fn ($q) => $q->select(['id', 'supplier_bill_id', 'payment_method', 'location_id', 'financial_account_id'])
+                    ->with(['location:id,name', 'financialAccount:id,name']),
+            ])
             ->when($validated['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($validated['search'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q
                 ->where('po_number', 'like', "%{$s}%")

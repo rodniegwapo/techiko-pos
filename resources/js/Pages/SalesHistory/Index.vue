@@ -228,7 +228,11 @@ const summaryCards = computed(() => {
             key: "net",
             label: "Net total",
             value: formattedTotal(s.net ?? 0),
-            hint: "What customers paid",
+            // Filtered to one way of paying, split sales count only for their part paid that way.
+            hint:
+                props.filters.payment_method && props.filters.payment_method !== "split"
+                    ? `Paid by ${props.filters.payment_method} (split sales: that part only)`
+                    : "What customers paid",
             icon: IconCoins,
             tone: "bg-green-50 text-green-700",
             highlight: true,

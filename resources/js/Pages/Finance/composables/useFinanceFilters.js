@@ -6,7 +6,7 @@ import { useDomainRoutes } from "@/Composables/useDomainRoutes";
 import { useGlobalVariables } from "@/Composables/useGlobalVariable";
 import { dateRangePresets } from "@/Composables/useDateRangePresets";
 
-/** Quick picks in the date filter that the server compares like with like (this month vs last month so far). */
+/** Quick picks in the date filter: the server compares each with the whole period before (this month vs all of last month). */
 const PRESET_PERIODS = { Today: "today", "This week": "week", "This month": "month", "This year": "year" };
 const PERIOD_NAMES = Object.fromEntries(Object.entries(PRESET_PERIODS).map(([name, key]) => [key, name]));
 

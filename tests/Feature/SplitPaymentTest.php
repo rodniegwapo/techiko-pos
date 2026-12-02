@@ -339,6 +339,25 @@ class SplitPaymentTest extends TestCase
                 ->where('items.data.0.payment_card_type', 'Cash 200.00 + GCash 300.00'));
     }
 
+    public function test_sales_history_totals_count_only_the_filtered_part_of_a_split_sale(): void
+    {
+        $ctx = $this->seedContext();
+        $this->pay($ctx, $this->pendingSale($ctx), $this->cashAndGcash($ctx))->assertOk();
+        $this->pay($ctx, $this->pendingSale($ctx, quantity: 1), ['payment_method' => 'cash'])->assertOk();
+
+        $netFor = fn (?string $method) => $this->actingAs($ctx['user'])
+            ->get(route('domains.sales-history.index', array_filter([
+                'domain' => $ctx['domain']->name_slug,
+                'payment_method' => $method,
+            ])))
+            ->assertOk()
+            ->viewData('page')['props']['summary']['net'];
+
+        $this->assertEquals(300, $netFor('e-wallet'), 'only the ₱300 GCash part of the split sale');
+        $this->assertEquals(300, $netFor('cash'), '₱200 cash part + a ₱100 cash sale');
+        $this->assertEquals(600, $netFor(null), 'unfiltered, every sale counts in full');
+    }
+
     public function test_an_offline_split_sale_syncs_with_its_parts(): void
     {
         $ctx = $this->seedContext();

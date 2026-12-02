@@ -167,8 +167,8 @@ class FinanceHistoryTest extends TestCase
         $this->sell($ctx, 5);
 
         // How things stood at the end of the previous period ("this month so far" is compared
-        // with the same days last month, so that ends on this day last month).
-        $previousEnd = now()->subMonthNoOverflow()->toDateString();
+        // with the whole of last month, so that ends on last month's last day).
+        $previousEnd = now()->startOfMonth()->subMonthNoOverflow()->endOfMonth()->toDateString();
         $this->snapshot($ctx, $previousEnd, ['inventory_value' => 10000, 'receivables' => 2000, 'cash_in_drawer' => 0, 'accounts_balance' => 400]);
 
         // Opening the Finance overview takes today's snapshot.

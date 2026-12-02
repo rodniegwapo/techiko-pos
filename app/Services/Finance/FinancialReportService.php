@@ -54,9 +54,9 @@ class FinancialReportService
     public function __construct(private readonly ProfitAndLossService $pnl) {}
 
     /**
-     * The period being looked at and the one it is compared with. Presets compare like with like
-     * (this month so far against the same days last month); a custom range is compared with the
-     * same number of days just before it.
+     * The period being looked at and the one it is compared with. Presets compare with the whole
+     * period before (this month so far against all of last month, as Profit & Loss does); a custom
+     * range is compared with the same number of days just before it.
      *
      * @return array{period: string, start: Carbon, end: Carbon, previous_start: Carbon, previous_end: Carbon}
      */
@@ -75,15 +75,17 @@ class FinancialReportService
             default => [$today->copy()->startOfMonth(), $today->copy()->endOfDay()],
         };
 
+        // This week, month or year so far is compared with the whole of the one before, as the
+        // Profit & Loss report does, so the two show the same figures for last month.
         [$previousStart, $previousEnd] = match ($period) {
             'today' => [$start->copy()->subDay(), $end->copy()->subDay()],
-            'week' => [$start->copy()->subWeek(), $end->copy()->subWeek()],
-            'year' => [$start->copy()->subYearNoOverflow(), $end->copy()->subYearNoOverflow()],
+            'week' => [$start->copy()->subWeek(), $start->copy()->subWeek()->endOfWeek()],
+            'year' => [$start->copy()->subYearNoOverflow(), $start->copy()->subYearNoOverflow()->endOfYear()],
             'custom' => [
                 $start->copy()->subDays((int) round($start->diffInDays($end->copy()->startOfDay())) + 1),
                 $start->copy()->subDay()->endOfDay(),
             ],
-            default => [$start->copy()->subMonthNoOverflow(), $end->copy()->subMonthNoOverflow()],
+            default => [$start->copy()->subMonthNoOverflow(), $start->copy()->subMonthNoOverflow()->endOfMonth()],
         };
 
         return [

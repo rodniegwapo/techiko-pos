@@ -563,6 +563,7 @@ onBeforeUnmount(() => {
             :cash-control="{ expected_cash: endingFor?.expected_cash ?? 0, counted_at: null }"
             :saving="actions.busy.value === 'my-end'"
             :expense-categories="expenseCategories"
+            :recorded-expenses="endingFor?.recorded_expenses ?? []"
             :show-expected="canSeeCountResult"
             :for-name="endingFor?.user?.name ?? 'the cashier'"
             own-shift

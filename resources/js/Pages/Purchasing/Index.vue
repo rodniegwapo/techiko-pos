@@ -11,6 +11,7 @@ import { useDomainRoutes } from "@/Composables/useDomainRoutes";
 import { useHelpers } from "@/Composables/useHelpers";
 import { usePermissionsV2 } from "@/Composables/usePermissionV2";
 import PaymentMethodFields from "@/Pages/Finance/components/PaymentMethodFields.vue";
+import { paidFromLabel } from "@/Pages/Expenses/paymentMethods";
 
 /**
  * Purchasing: orders to suppliers for a store or warehouse. "Receive" records a delivery: the
@@ -58,6 +59,11 @@ const orderTotal = (order) =>
     (order.lines ?? []).reduce((sum, l) => sum + Number(l.quantity_ordered) * Number(l.unit_cost), 0);
 const receivedTotal = (order) =>
     (order.lines ?? []).reduce((sum, l) => sum + Number(l.quantity_received) * Number(l.unit_cost), 0);
+// Where the order was paid from ("Bank transfer · BDO"), once paid: editing ends at draft, so it shows here.
+const paidFrom = (order) =>
+    [...new Set((order.bill?.payments ?? []).map((p) =>
+        paidFromLabel(p.payment_method, p.financial_account?.name) + (p.location ? ` (${p.location.name})` : ""),
+    ))].join(", ");
 
 // ---- Create / edit ----
 const formOpen = ref(false);
@@ -311,6 +317,9 @@ const columns = [
                                 Received {{ formattedTotal(receivedTotal(record)) }} ·
                                 <span v-if="Number(record.bill.paid_amount) >= Number(record.bill.amount)" class="text-green-700" data-testid="po-paid">paid</span>
                                 <span v-else>{{ formattedTotal(Number(record.bill.amount) - Number(record.bill.paid_amount)) }} to pay</span>
+                            </div>
+                            <div v-if="paidFrom(record)" class="text-xs text-gray-500" data-testid="po-paid-from">
+                                Paid from {{ paidFrom(record) }}
                             </div>
                         </template>
                         <template v-else-if="column.key === 'actions'">

@@ -39,7 +39,7 @@ class SalesHistoryController extends Controller
         $query = $this->baseQuery($domain, $filters);
 
         // Profit reveals product costs, so only staff who see all sales get it.
-        $summary = SalesHistoryQuery::summary($query, $this->canSeeAllSales($request->user()));
+        $summary = SalesHistoryQuery::summary($query, $this->canSeeAllSales($request->user()), $filters['payment_method']);
 
         $perPage = min(max((int) $request->input('per_page', 20), 1), 100);
 

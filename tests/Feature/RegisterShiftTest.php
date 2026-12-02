@@ -20,6 +20,7 @@ use App\Models\WalletCashCountSubmission;
 use App\Models\WalletCashMovement;
 use App\Models\WalletCashReconciliation;
 use App\Models\WalletShiftReopenLog;
+use App\Support\Wallet\DrawerByShift;
 use App\Support\Wallet\RegisterShiftService;
 use App\Support\Wallet\WalletCashDailyExpected;
 use Database\Seeders\E2EEndSetupShiftsSeeder;
@@ -384,6 +385,27 @@ class RegisterShiftTest extends TestCase
         $endShift(['counted_cash' => 1000, 'replace_recorded_expenses' => true, 'expenses' => []])->assertSessionHasNoErrors();
         $this->assertSame(0, Expense::query()->count());
         $this->assertEquals(1000, $shift->fresh()->expected_cash);
+    }
+
+    public function test_a_manager_ending_a_reopened_shift_for_the_cashier_gets_its_recorded_expenses(): void
+    {
+        $this->domain->update(['settings' => ['features' => ['finance' => true, 'expenses' => true]]]);
+        $ana = $this->user('cashier', 4);
+        $supplies = ExpenseCategory::query()->create(['domain' => $this->domain->name_slug, 'name' => 'Supplies', 'is_active' => true]);
+        $this->start($ana, 1000);
+        $shift = $this->shiftOf($ana);
+        $this->actingAs($ana)->post($this->url('register-shifts.end', ['registerShift' => $shift->id]), [
+            'counted_cash' => 750,
+            'expenses' => [['expense_category_id' => $supplies->id, 'amount' => 250, 'description' => 'Ice']],
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($ana)->post($this->url('register-shifts.reopen', ['registerShift' => $shift->id]), ['reason' => 'Forgot a sale'])
+            ->assertSessionHasNoErrors();
+
+        // The row the manager's "End for them" form opens from carries the ₱250 to edit, not re-enter.
+        $row = collect(DrawerByShift::build($this->domain->name_slug, (int) $shift->location_id, today()->toDateString(), 0)['rows'])
+            ->firstWhere('id', $shift->id);
+        $this->assertCount(1, $row['recorded_expenses']);
+        $this->assertEquals(250, $row['recorded_expenses'][0]['amount']);
     }
 
     public function test_a_manager_recounts_an_earlier_days_shift_without_reopening_it(): void

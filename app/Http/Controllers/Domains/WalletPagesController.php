@@ -138,12 +138,7 @@ class WalletPagesController extends Controller
                 ...$mine->load('reviewedBy:id,name')->toRow(),
                 'figures' => $mine->isOpen() ? $shifts->figures($mine) : null,
                 // Expenses already recorded on a reopened shift, to edit when it is ended again.
-                'expenses' => $mine->isOpen() ? $shifts->recordedExpenses($mine)->map(fn ($e) => [
-                    'id' => $e->id,
-                    'expense_category_id' => $e->expense_category_id,
-                    'amount' => (float) $e->amount,
-                    'description' => $e->description,
-                ])->values() : [],
+                'expenses' => $shifts->recordedExpenseRows($mine),
                 'can_reopen' => ! $mine->isOpen() && $mine->status !== RegisterShift::APPROVED
                     && RoutePermission::allows($user, 'register-shifts.reopen'),
                 'last_spot_check' => RegisterShiftService::lastSpotCheck($mine),
@@ -162,7 +157,12 @@ class WalletPagesController extends Controller
             'overdueShifts' => $canSeeStoreDrawer
                 ? RegisterShift::query()->forWalletContext($domain->name_slug, (int) $location->id)->visibleTo($user)
                     ->open()->whereDate('business_date', '<', now()->toDateString())->with(['user:id,name', 'location:id,name'])->orderBy('business_date')->get()
-                    ->map(fn (RegisterShift $s) => [...$s->toRow(), 'expected_cash' => $shifts->figures($s)['expected_cash']])->values()
+                    ->map(fn (RegisterShift $s) => [
+                        ...$s->toRow(),
+                        'expected_cash' => $shifts->figures($s)['expected_cash'],
+                        // A manager ending it for the cashier edits these instead of adding them twice.
+                        'recorded_expenses' => $shifts->recordedExpenseRows($s),
+                    ])->values()
                 : [],
             // Managers end a forgotten shift for the cashier, counting the tray themselves.
             'canEndForOthers' => FinanceAccess::canManage($user),
