@@ -8,6 +8,7 @@ use App\Http\Resources\CreditCustomerResource;
 use App\Models\CreditTransaction;
 use App\Models\Customer;
 use App\Models\Domain;
+use App\Models\PaymentCardType;
 use App\Services\CreditService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -163,6 +164,8 @@ class CreditController extends Controller
                 ? 'required|numeric|not_in:0'
                 : 'required|numeric|min:0.01',
             'payment_method' => 'nullable|string|in:cash,card,e-wallet,bank',
+            // The store's GCash, bank or card channel it was paid into (picked for you when there's one).
+            'payment_card_type_id' => 'nullable|integer',
             'installments' => 'nullable|array|min:2|max:60',
             'installments.*.due_date' => 'required|date|after_or_equal:today',
             'installments.*.amount' => 'required|numeric|min:0.01',
@@ -180,6 +183,11 @@ class CreditController extends Controller
 
         $installments = $validated['transaction_type'] === 'credit' ? ($validated['installments'] ?? []) : [];
         $this->validateInstallmentSchedule($installments, (float) $validated['amount']);
+
+        $location = Helpers::getActiveLocation($domain);
+        $channelId = $validated['transaction_type'] === 'payment'
+            ? $this->paymentChannel($domain, $location?->id, $validated['payment_method'] ?? null, $validated['payment_card_type_id'] ?? null)
+            : null;
 
         $transactionIds = array_values(array_filter(
             $validated['transaction_ids'] ?? [],
@@ -208,8 +216,10 @@ class CreditController extends Controller
                 referenceNumber: $validated['reference_number'] ?? null,
                 notes: $validated['notes'] ?? null,
                 transactionType: $validated['transaction_type'],
-                // The store it was taken at; cash goes into that store's drawer.
-                locationId: Helpers::getActiveLocation($domain)?->id,
+                // The store it was taken at; cash goes into that store's drawer, GCash, card or
+                // bank onto the store's channel.
+                locationId: $location?->id,
+                channelId: $channelId,
             );
 
             DB::commit();
@@ -228,6 +238,35 @@ class CreditController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         }
+    }
+
+    /**
+     * The store's payment channel a GCash, card or bank payment went into: the one picked, which
+     * must be an active channel of that kind at the store; when none was picked, the store's only
+     * one. Several to choose from and none picked is refused; a store with none gets no channel.
+     */
+    private function paymentChannel(Domain $domain, ?int $locationId, ?string $method, ?int $pickedId): ?int
+    {
+        $kind = PaymentCardType::KIND_FOR_METHOD[$method ?? ''] ?? null;
+        if ($kind === null || $locationId === null) {
+            return null;
+        }
+        $label = ['card' => 'card terminal', 'ewallet' => 'e-wallet', 'bank' => 'bank'][$kind];
+        $channels = PaymentCardType::query()->forDomainLocation($domain->name_slug, $locationId)
+            ->active()->ofKind($kind)->pluck('id')->map(fn ($id) => (int) $id);
+
+        if ($pickedId !== null) {
+            if (! $channels->contains($pickedId)) {
+                throw ValidationException::withMessages(['payment_card_type_id' => "That {$label} isn't available at this store."]);
+            }
+
+            return $pickedId;
+        }
+        if ($channels->count() > 1) {
+            throw ValidationException::withMessages(['payment_card_type_id' => "Choose the {$label} this was paid into."]);
+        }
+
+        return $channels->first();
     }
 
     /** A customer's unpaid charges, with their installment schedules and how late they are. */

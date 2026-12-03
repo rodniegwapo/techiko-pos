@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Domains;
 
 use App\Http\Controllers\Controller;
 use App\Models\Domain;
+use App\Models\Finance\FinancialAccount;
 use App\Models\InventoryLocation;
 use App\Models\PaymentCardType;
 use App\Models\Sale;
@@ -12,6 +13,7 @@ use App\Support\Wallet\WalletLocationResolver;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Unique;
 use Illuminate\Validation\ValidationException;
@@ -81,9 +83,22 @@ class PaymentCardTypeController extends Controller
         return [
             'cardTypes' => PaymentCardType::query()
                 ->forDomainLocation($domain->name_slug, $location->id)
+                ->with('account:id,name,type,account_number')
                 ->orderBy('sort_order')
                 ->orderBy('name')
                 ->get(),
+            // Bank and e-wallet accounts a channel can pay into, with the stores' channels already in each.
+            'accounts' => FinancialAccount::query()->forDomain($domain->name_slug)->where('is_active', true)
+                ->with(['channels' => fn ($q) => $q->with('location:id,name')->orderBy('name')])
+                ->orderBy('name')->get(['id', 'name', 'type', 'account_number'])
+                ->map(fn (FinancialAccount $a) => [
+                    'id' => $a->id,
+                    'name' => $a->name,
+                    'type' => $a->type,
+                    'account_number' => $a->account_number,
+                    'used_by' => $a->channels->map(fn (PaymentCardType $c) => $c->name.($c->location ? ' ('.$c->location->name.')' : ''))->values(),
+                ]),
+            'accountTypesForKind' => FinancialAccount::TYPES_FOR_CHANNEL_KIND,
             'walletCreditTotals' => $this->paidSalesTotalsByPaymentMethod($domain, $location, 'credit'),
             'walletEwalletTotals' => $this->paidSalesTotalsByPaymentMethod($domain, $location, 'e-wallet'),
             'walletBankTotals' => $this->paidSalesTotalsByPaymentMethod($domain, $location, 'bank'),
@@ -151,20 +166,74 @@ class PaymentCardTypeController extends Controller
             'kind' => ['nullable', Rule::in(PaymentCardType::KINDS)],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:65535'],
         ], $this->uniqueNameMessage());
+        $kind = $validated['kind'] ?? 'card';
+        $account = $this->validateAccount($request, $domain, $kind);
 
-        $type = PaymentCardType::query()->create([
+        $type = DB::transaction(fn () => PaymentCardType::query()->create([
             'domain' => $domain->name_slug,
             'location_id' => $location->id,
             'name' => $validated['name'],
-            'kind' => $validated['kind'] ?? 'card',
+            'kind' => $kind,
             'is_active' => true,
             'sort_order' => $validated['sort_order'] ?? 0,
-        ]);
+            'financial_account_id' => $account['given'] ? $this->accountId($request, $domain, $account) : null,
+        ]));
+        $type->load('account:id,name,type,account_number');
 
         return response()->json([
             'success' => true,
             'data' => $type,
         ], 201);
+    }
+
+    /**
+     * The account the channel pays into, when the request says: an existing one of a type that
+     * fits the channel (`financial_account_id`, null for none), or a new one (`new_account`).
+     *
+     * @return array{given: bool, new: ?array<string, mixed>, id: ?int}
+     */
+    private function validateAccount(Request $request, Domain $domain, string $kind): array
+    {
+        $types = FinancialAccount::TYPES_FOR_CHANNEL_KIND[$kind] ?? ['bank', 'other'];
+        if ($request->filled('new_account.name')) {
+            $data = $request->validate([
+                'new_account.name' => ['required', 'string', 'max:120', Rule::unique('financial_accounts', 'name')->where('domain', $domain->name_slug)],
+                'new_account.account_number' => ['nullable', 'string', 'max:60'],
+                'new_account.balance' => ['nullable', 'numeric', 'min:-99999999.99', 'max:999999999.99'],
+            ], [
+                'new_account.name.unique' => 'There is already an account with this name: pick it from the list.',
+            ]);
+
+            return ['given' => true, 'new' => [...$data['new_account'], 'type' => $types[0]], 'id' => null];
+        }
+        if (! $request->exists('financial_account_id')) {
+            return ['given' => false, 'new' => null, 'id' => null];
+        }
+        $data = $request->validate([
+            'financial_account_id' => ['nullable', 'integer', Rule::exists('financial_accounts', 'id')
+                ->where('domain', $domain->name_slug)->whereIn('type', $types)],
+        ], [
+            'financial_account_id.exists' => 'Pick a '.($kind === 'ewallet' ? 'e-wallet' : 'bank').' account of this business.',
+        ]);
+
+        return ['given' => true, 'new' => null, 'id' => isset($data['financial_account_id']) ? (int) $data['financial_account_id'] : null];
+    }
+
+    /** Creates the new account (with its starting balance) when one was typed; inside the save's transaction. */
+    private function accountId(Request $request, Domain $domain, array $account): ?int
+    {
+        if ($account['new'] === null) {
+            return $account['id'];
+        }
+        $new = $account['new'];
+
+        return FinancialAccount::createWithBalance(
+            $domain->name_slug,
+            ['name' => $new['name'], 'type' => $new['type'], 'account_number' => $new['account_number'] ?? null],
+            isset($new['balance']) ? (float) $new['balance'] : null,
+            today()->toDateString(),
+            (int) $request->user()->id,
+        )->id;
     }
 
     public function update(Request $request, Domain $domain, PaymentCardType $paymentCardType)
@@ -184,12 +253,22 @@ class PaymentCardTypeController extends Controller
             'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:65535'],
         ], $this->uniqueNameMessage());
+        $account = $this->validateAccount($request, $domain, $validated['kind'] ?? (string) ($paymentCardType->kind ?? 'card'));
+        if (! $account['given'] && isset($validated['kind']) && $paymentCardType->financial_account_id
+            && ! in_array($paymentCardType->account?->type, FinancialAccount::TYPES_FOR_CHANNEL_KIND[$validated['kind']] ?? [], true)) {
+            throw ValidationException::withMessages(['financial_account_id' => 'Its account is not this type: pick another account or none.']);
+        }
 
-        $paymentCardType->update($validated);
+        DB::transaction(function () use ($request, $domain, $paymentCardType, $validated, $account) {
+            if ($account['given']) {
+                $validated['financial_account_id'] = $this->accountId($request, $domain, $account);
+            }
+            $paymentCardType->update($validated);
+        });
 
         return response()->json([
             'success' => true,
-            'data' => $paymentCardType->fresh(),
+            'data' => $paymentCardType->fresh(['account:id,name,type,account_number']),
         ]);
     }
 

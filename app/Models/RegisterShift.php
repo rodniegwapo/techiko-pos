@@ -116,6 +116,12 @@ class RegisterShift extends Model
         ];
     }
 
+    /** toRow() for someone who counts blind (FinanceAccess::canSeeCountResult): without short or over. */
+    public function toBlindRow(): array
+    {
+        return ['variance' => null] + $this->toRow();
+    }
+
     /** Open, and from a day before today: forgotten, to be counted and ended. */
     public function isOverdue(): bool
     {

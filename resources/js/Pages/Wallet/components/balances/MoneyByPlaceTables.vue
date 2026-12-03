@@ -5,7 +5,7 @@ import { useHelpers } from "@/Composables/useHelpers";
 import { CHANNEL_KIND_LABELS, SHIFT_STATUS, groupPlaces } from "../walletLabels";
 import { useWalletQuery } from "../../composables/useWalletQuery";
 import IconTooltip from "@/Components/buttons/IconTooltip.vue";
-import { IconAdjustments } from "@tabler/icons-vue";
+import { IconAdjustments, IconInfoCircle } from "@tabler/icons-vue";
 
 /**
  * Where money is, for supervisors and up. By place: the drawer and each payment channel with its
@@ -19,7 +19,8 @@ const props = defineProps({
     canAdjust: { type: Boolean, default: false },
     activeLocation: { type: Object, default: null },
 });
-const emit = defineEmits(["adjust"]);
+// "explain": open where a place's balance comes from (BalanceBreakdownDrawer).
+const emit = defineEmits(["adjust", "explain"]);
 
 const { formattedTotal } = useHelpers();
 const { visit, todayYmd } = useWalletQuery(() => props.activeLocation);
@@ -109,19 +110,30 @@ const cashierRows = computed(() => [
                         <template v-if="column.key === 'name'">
                             <span class="font-medium text-gray-800">{{ record.name }}</span>
                             <span v-if="record.channel && !record.channel.is_active" class="ml-1 text-xs text-gray-400">inactive</span>
+                            <div v-if="record.channel?.account" class="text-xs text-gray-500" :data-testid="`channel-account-${record.channel.id}`">
+                                Pays into {{ record.channel.account.name }}
+                            </div>
                         </template>
                         <template v-else-if="column.key === 'kind'"><span class="text-gray-500">{{ kindLabel(record) }}</span></template>
                         <template v-else-if="column.key === 'balance'">
-                            <span
-                                class="font-mono font-semibold tabular-nums"
-                                :class="record.balance >= 0 ? 'text-gray-900' : 'text-red-700'"
-                                :data-testid="record.key === 'drawer' ? 'drawer-balance-amount' : 'channel-balance-amount'"
-                            >{{ money(record.balance) }}</span>
+                            <a-tooltip title="Where does this come from?">
+                                <span
+                                    class="cursor-pointer font-mono font-semibold tabular-nums underline decoration-dotted underline-offset-4"
+                                    :class="record.balance >= 0 ? 'text-gray-900' : 'text-red-700'"
+                                    :data-testid="record.key === 'drawer' ? 'drawer-balance-amount' : 'channel-balance-amount'"
+                                    @click.stop="emit('explain', record)"
+                                >{{ money(record.balance) }}</span>
+                            </a-tooltip>
                         </template>
                         <template v-else-if="column.key === 'actions'">
+                            <div class="flex items-center justify-end gap-1">
+                            <IconTooltip name="Where does this come from?" hover="hover:bg-blue-500" :data-testid="`place-explain-${record.key}`" @click.stop="emit('explain', record)">
+                                <IconInfoCircle size="18" class="mx-auto" />
+                            </IconTooltip>
                             <IconTooltip v-if="record.key !== 'drawer' && canAdjust" name="Set actual" hover="hover:bg-blue-500" :data-testid="`channel-set-actual-${record.channel.id}`" @click.stop="emit('adjust', record.channel)">
                                 <IconAdjustments size="18" class="mx-auto" />
                             </IconTooltip>
+                            </div>
                         </template>
                     </template>
                     <template #expandedRowRender="{ record }">

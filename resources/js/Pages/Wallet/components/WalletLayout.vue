@@ -10,7 +10,7 @@ import { useWalletQuery } from "../composables/useWalletQuery";
 /** Cash & wallet's frame: the title and its pages as tabs (one sidebar entry opens them), keeping store and date. */
 const props = defineProps({
     title: { type: String, required: true },
-    /** drawer | balances | cash-in-out | counts | cash-on-hand */
+    /** drawer | balances | cash-in-out | counts | cash-on-hand | channels */
     active: { type: String, required: true },
     activeLocation: { type: Object, default: null },
 });
@@ -27,6 +27,7 @@ const PAGES = [
     { key: "cash-in-out", route: "wallet.cash-in-out", label: "Cash in & out" },
     { key: "counts", route: "register-shifts.index", label: "Shifts & counts" },
     { key: "cash-on-hand", route: "cash-on-hand.index", label: "Cash on hand" },
+    { key: "channels", route: "payment-card-types.index", label: "Payment channels" },
 ];
 
 const tabs = computed(() =>

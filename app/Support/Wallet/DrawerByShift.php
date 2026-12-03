@@ -57,6 +57,8 @@ final class DrawerByShift
                 // Started on an earlier day: shown for follow-up, not part of today's figures.
                 'earlier_day' => $shift->business_date->toDateString() < now()->toDateString(),
                 'last_spot_check' => RegisterShiftService::lastSpotCheck($shift),
+                // A reopened shift's expenses: a manager ending it for the cashier edits these instead of adding them twice.
+                'recorded_expenses' => $service->recordedExpenseRows($shift),
             ];
         })->values();
 

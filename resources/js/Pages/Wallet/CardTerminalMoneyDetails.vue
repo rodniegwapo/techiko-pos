@@ -292,7 +292,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <WalletLayout :title="moneyDetailsCardType ? `${moneyDetailsCardType.name}: money received` : 'Payment channel'" active="balances" :active-location="activeLocation">
+    <WalletLayout :title="moneyDetailsCardType ? `${moneyDetailsCardType.name}: money received` : 'Payment channel'" active="channels" :active-location="activeLocation">
             <div class="mt-6 w-full min-w-0 max-w-7xl space-y-4">
                 <a-breadcrumb>
                     <a-breadcrumb-item>

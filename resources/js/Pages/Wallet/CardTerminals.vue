@@ -38,6 +38,15 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    /** Bank and e-wallet accounts a channel can pay into (Finance → Assets & loans). */
+    accounts: {
+        type: Array,
+        default: () => [],
+    },
+    accountTypesForKind: {
+        type: Object,
+        default: () => ({ ewallet: ["ewallet"], bank: ["bank", "other"], card: ["bank", "other"] }),
+    },
     walletCashTotals: {
         type: Object,
         default: () => ({ today_total: 0, yesterday_total: 0 }),
@@ -151,6 +160,7 @@ const totalsBoxes = computed(() => [
 
 const RELOAD_PROPS = [
     "cardTypes",
+    "accounts",
     "walletCashTotals",
     "walletCreditTotals",
     "walletEwalletTotals",
@@ -176,12 +186,62 @@ const formKind = ref("card");
 const formActive = ref(true);
 const saving = ref(false);
 
+/*
+ * The account the channel pays into: an existing one (its id), a new one typed here ("new"), or
+ * none (null). Two stores' BDO channels pick the same "BDO Savings", so its balance is theirs together.
+ */
+const NEW_ACCOUNT = "new";
+const formAccount = ref(null);
+const newAccount = ref({ name: "", account_number: "", balance: null });
+
+const last4 = (n) => (n ? ` · ••${String(n).slice(-4)}` : "");
+const accountOptions = computed(() => {
+    const types = props.accountTypesForKind[formKind.value] ?? ["bank", "other"];
+    return props.accounts
+        .filter((a) => types.includes(a.type))
+        .map((a) => {
+            const others = (a.used_by ?? []).filter((u) => !editing.value || !u.startsWith(`${editing.value.name} (`));
+            return {
+                value: a.id,
+                label: `${a.name}${last4(a.account_number)}`,
+                hint: others.length ? `Also: ${others.join(", ")}` : "",
+            };
+        });
+});
+const accountKindWord = computed(() => (formKind.value === "ewallet" ? "e-wallet" : "bank"));
+
+function resetAccount(row) {
+    formAccount.value = row?.financial_account_id ?? null;
+    newAccount.value = { name: "", account_number: "", balance: null };
+}
+
+/** A new type may not fit the picked account (GCash into a bank): pick again. */
+function onKindChange() {
+    if (formAccount.value && formAccount.value !== NEW_ACCOUNT && !accountOptions.value.some((o) => o.value === formAccount.value)) {
+        formAccount.value = null;
+    }
+}
+
+function accountPayload() {
+    if (formAccount.value === NEW_ACCOUNT) {
+        return {
+            new_account: {
+                name: String(newAccount.value.name || "").trim(),
+                account_number: String(newAccount.value.account_number || "").trim() || null,
+                balance: newAccount.value.balance === "" ? null : newAccount.value.balance,
+            },
+        };
+    }
+    return { financial_account_id: formAccount.value ?? null };
+}
+
 function openCreate() {
     editing.value = null;
     formName.value = "";
     // Adding while the list shows one kind adds that kind.
     formKind.value = kindFilter.value === "all" ? "card" : kindFilter.value;
     formActive.value = true;
+    resetAccount(null);
     modalOpen.value = true;
 }
 
@@ -190,6 +250,7 @@ function openEdit(row) {
     formName.value = row.name;
     formKind.value = kindOf(row).value;
     formActive.value = !!row.is_active;
+    resetAccount(row);
     modalOpen.value = true;
 }
 
@@ -204,6 +265,10 @@ async function save() {
         notification.warning({ message: "Name is required." });
         return;
     }
+    if (formAccount.value === NEW_ACCOUNT && !String(newAccount.value.name || "").trim()) {
+        notification.warning({ message: "Type the new account's name, or pick an account." });
+        return;
+    }
     saving.value = true;
     try {
         if (editing.value?.id) {
@@ -216,6 +281,7 @@ async function save() {
                     name,
                     kind: formKind.value,
                     is_active: formActive.value,
+                    ...accountPayload(),
                 },
             );
             notification.success({ message: "Payment channel updated." });
@@ -225,6 +291,7 @@ async function save() {
                 name,
                 kind: formKind.value,
                 sort_order: 0,
+                ...accountPayload(),
             });
             notification.success({ message: "Payment channel created." });
         }
@@ -311,7 +378,7 @@ const showMobileSecondaryActions = computed(
 </script>
 
 <template>
-    <WalletLayout :title="'Payment channels'" active="balances" :active-location="activeLocation">
+    <WalletLayout :title="'Payment channels'" active="channels" :active-location="activeLocation">
             <div class="mt-6 w-full min-w-0 max-w-7xl">
                 <div class="space-y-4">
                     <div class="mb-4 grid min-w-0 max-w-full grid-cols-1 gap-3 md:max-w-7xl md:grid-cols-3">
@@ -399,7 +466,13 @@ const showMobileSecondaryActions = computed(
                                 }"
                             >
                                 <template #bodyCell="{ column, record }">
-                                    <template v-if="column.key === 'kind'">
+                                    <template v-if="column.key === 'name'">
+                                        <div>{{ record.name }}</div>
+                                        <div v-if="record.account" class="text-xs text-gray-500" data-testid="channel-account">
+                                            Pays into {{ record.account.name }}{{ last4(record.account.account_number) }}
+                                        </div>
+                                    </template>
+                                    <template v-else-if="column.key === 'kind'">
                                         <a-tag :color="kindOf(record).color">{{
                                             kindOf(record).label
                                         }}</a-tag>
@@ -501,6 +574,9 @@ const showMobileSecondaryActions = computed(
                                                     class="truncate text-base font-semibold text-gray-900"
                                                 >
                                                     {{ record.name }}
+                                                </div>
+                                                <div v-if="record.account" class="truncate text-xs text-gray-500">
+                                                    Pays into {{ record.account.name }}{{ last4(record.account.account_number) }}
                                                 </div>
                                                 <div
                                                     class="mt-2 flex flex-wrap items-center gap-2"
@@ -632,6 +708,7 @@ const showMobileSecondaryActions = computed(
                             v-model:value="formKind"
                             button-style="solid"
                             aria-label="Channel type"
+                            @change="onKindChange"
                         >
                             <a-radio-button
                                 v-for="k in KINDS"
@@ -650,6 +727,41 @@ const showMobileSecondaryActions = computed(
                             placeholder="e.g. GCash, Maya, BDO, Visa terminal"
                             maxlength="255"
                         />
+                    </div>
+                    <div>
+                        <div class="text-sm text-gray-600 mb-1">
+                            {{ formKind === "card" ? "Settles into account" : "Account" }}
+                        </div>
+                        <a-select
+                            v-model:value="formAccount"
+                            class="w-full"
+                            allow-clear
+                            :placeholder="`No account (pick or add the ${accountKindWord} account)`"
+                            data-testid="channel-account-select"
+                        >
+                            <a-select-option v-for="o in accountOptions" :key="o.value" :value="o.value">
+                                <div>{{ o.label }}</div>
+                                <div v-if="o.hint" class="text-xs text-gray-400">{{ o.hint }}</div>
+                            </a-select-option>
+                            <a-select-option :value="NEW_ACCOUNT">+ New {{ accountKindWord }} account</a-select-option>
+                        </a-select>
+                        <div class="text-xs text-gray-500 mt-1">
+                            The same account at another store? Pick it: both stores' money adds up in it on Finance → Assets &amp; loans.
+                        </div>
+                    </div>
+                    <div v-if="formAccount === NEW_ACCOUNT" class="grid grid-cols-1 gap-3 rounded-lg border border-gray-200 p-3 md:grid-cols-3">
+                        <div>
+                            <div class="text-xs text-gray-600 mb-1">Account name</div>
+                            <a-input v-model:value="newAccount.name" placeholder="e.g. BDO Savings" maxlength="120" data-testid="new-account-name" />
+                        </div>
+                        <div>
+                            <div class="text-xs text-gray-600 mb-1">Account number (optional)</div>
+                            <a-input v-model:value="newAccount.account_number" placeholder="e.g. 0012-3456-7890" maxlength="60" />
+                        </div>
+                        <div>
+                            <div class="text-xs text-gray-600 mb-1">Balance today (optional)</div>
+                            <a-input-number v-model:value="newAccount.balance" class="w-full" :precision="2" placeholder="₱0.00" />
+                        </div>
                     </div>
                     <div
                         v-if="editing"

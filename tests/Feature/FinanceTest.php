@@ -193,6 +193,8 @@ class FinanceTest extends TestCase
 
         $month = app(FinancialReportService::class)->resolvePeriod('month');
         $this->assertSame(now()->startOfMonth()->subMonthNoOverflow()->toDateString(), $month['previous_start']->toDateString());
+        // All of last month, as Profit & Loss compares, not just the same days of it.
+        $this->assertSame(now()->startOfMonth()->subMonthNoOverflow()->endOfMonth()->toDateString(), $month['previous_end']->toDateString());
     }
 
     public function test_receivables_show_what_is_owed_overdue_and_how_late(): void

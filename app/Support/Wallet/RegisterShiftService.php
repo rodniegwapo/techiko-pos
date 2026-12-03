@@ -69,6 +69,70 @@ class RegisterShiftService
     }
 
     /**
+     * One shift in full: its figures, sales, cash lines, every count and every reopen (the shift's
+     * side panel, and the facts the AI explains a drawer from). Without $withResult (someone who
+     * counts blind) no count says how far off it was or what it was compared with.
+     *
+     * @return array{shift: array, figures: array, sales: \Illuminate\Support\Collection, cash_lines: \Illuminate\Support\Collection, counts: \Illuminate\Support\Collection, reopens: \Illuminate\Support\Collection}
+     */
+    public function detail(RegisterShift $shift, bool $withResult): array
+    {
+        $shift->loadMissing(['user:id,name', 'reviewedBy:id,name', 'location:id,name']);
+
+        return [
+            'shift' => $withResult ? $shift->toRow() : $shift->toBlindRow(),
+            'figures' => $this->figures($shift),
+            'sales' => $shift->sales()
+                ->with(['paymentCardType:id,name', 'payments:id,sale_id,method,amount'])
+                ->orderBy('transaction_date')
+                ->get(['id', 'invoice_number', 'transaction_date', 'payment_method', 'payment_card_type_id', 'grand_total', 'payment_status'])
+                ->map(fn (Sale $s) => [
+                    'id' => $s->id,
+                    'invoice_number' => $s->invoice_number,
+                    'at' => $s->transaction_date ? \Illuminate\Support\Carbon::parse($s->transaction_date)->toIso8601String() : null,
+                    'method' => $s->payment_method,
+                    'channel' => $s->paymentCardType?->name,
+                    'total' => (float) $s->grand_total,
+                    // What of it went into the drawer: all of a cash sale, the cash part of a split one.
+                    'cash_part' => match ($s->payment_method) {
+                        'cash' => (float) $s->grand_total,
+                        'split' => round((float) $s->payments->where('method', 'cash')->sum('amount'), 2),
+                        default => 0.0,
+                    },
+                    'status' => $s->payment_status,
+                ]),
+            'cash_lines' => WalletCashMovement::query()
+                ->where('register_shift_id', $shift->id)
+                ->whereNotIn('kind', [WalletCashMovement::KIND_SALE_PAYMENT, WalletCashMovement::KIND_SALE_VOID])
+                ->where(fn ($q) => $q->whereNull('notes')->orWhere('notes', 'not like', 'AUTO_CC_%'))
+                ->orderBy('created_at')
+                ->get(['id', 'kind', 'direction', 'amount', 'notes', 'payment_card_type_id', 'created_at']),
+            'counts' => $shift->countSubmissions()->with(['countedBy:id,name'])->orderBy('counted_at')->get()
+                ->map(fn ($c) => [
+                    'id' => $c->id,
+                    'counted_cash' => $c->counted_cash,
+                    'expected_cash' => $withResult ? $c->expected_cash_snapshot : null,
+                    'variance' => $withResult ? $c->variance_snapshot : null,
+                    'notes' => $c->notes,
+                    // spot_check during the shift, or shift: the count it ended with.
+                    'kind' => $c->kind,
+                    'counted_by' => $c->countedBy?->name,
+                    'counted_at' => $c->counted_at?->toIso8601String(),
+                    'approved_at' => $c->approved_at?->toIso8601String(),
+                ]),
+            'reopens' => $shift->reopenLogs()->with('reopenedBy:id,name')->orderBy('created_at')->get()
+                ->map(fn ($l) => [
+                    'id' => $l->id,
+                    'by' => $l->reopenedBy?->name,
+                    'at' => $l->created_at?->toIso8601String(),
+                    'reason' => $l->reason,
+                    // What the shift showed before it was reopened: its result only for those who may see it.
+                    'before' => $withResult ? $l->before : collect($l->before ?? [])->except(['variance', 'expected_cash'])->all(),
+                ]),
+        ];
+    }
+
+    /**
      * The expenses paid from this shift's drawer (recorded when it was ended, before a reopen), so
      * ending it again shows them to edit instead of adding them twice.
      *
@@ -83,6 +147,22 @@ class RegisterShiftService
                 ->select('id'))
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * recordedExpenses() as the end-shift form takes them (an open shift only: an ended one isn't
+     * ended again).
+     *
+     * @return list<array{id: int, expense_category_id: int, amount: float, description: ?string}>
+     */
+    public function recordedExpenseRows(RegisterShift $shift): array
+    {
+        return $shift->isOpen() ? $this->recordedExpenses($shift)->map(fn (Expense $e) => [
+            'id' => (int) $e->id,
+            'expense_category_id' => (int) $e->expense_category_id,
+            'amount' => (float) $e->amount,
+            'description' => $e->description,
+        ])->values()->all() : [];
     }
 
     /**

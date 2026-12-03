@@ -18,7 +18,9 @@ const props = defineProps({
 });
 
 const { getRoute } = useDomainRoutes();
-const opts = { preserveScroll: true };
+// preserveState keeps this page mounted across the reload, so the floor-plan watch below can keep
+// tables moved but not saved yet (without it Inertia rebuilds the page and they snap back).
+const opts = { preserveScroll: true, preserveState: true };
 
 const storeId = ref(props.location?.id ?? null);
 function pickStore() {

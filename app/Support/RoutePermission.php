@@ -26,11 +26,16 @@ class RoutePermission
         'register-shifts.index' => ['register-shifts.index', 'wallet-cash-ledger.index'],
         'wallet.cash-in-out' => ['wallet-cash-ledger.index'],
         'wallet.balances' => ['wallet-cash-ledger.index', 'payment-card-types.index'],
+        // How each balance is reached: whoever sees the balances (the controller checks it too).
+        'wallet.balances.breakdown' => ['wallet-cash-ledger.index'],
         // Ending the shift in one step (count + cash expenses + close) is ending the shift.
         'wallet-cash-ledger.close-shift' => ['wallet-cash-ledger.end-shift'],
         // A shift's sales, cash lines and counts open from Shifts & counts.
         'register-shifts.show' => ['register-shifts.index'],
         'payment-card-types.details' => ['payment-card-types.money'],
+        // "Explain" on the other wallet pages: whoever may ask about their drawer; the controller
+        // then checks the page's own permission.
+        'wallet.explain' => ['wallet.drawer.explain'],
         'billing.gcash.legacy' => ['billing.servicing.index'],
     ];
 

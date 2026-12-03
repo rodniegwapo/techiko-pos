@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import axios from "axios";
 import { useMediaQuery } from "@vueuse/core";
 import { IconSparkles } from "@tabler/icons-vue";
@@ -12,9 +12,17 @@ import { answerSections } from "../composables/answerSections";
  * The explanation is written from the same numbers the page shows, for the same period and location.
  */
 const props = defineProps({
-    topic: { type: String, required: true },
+    topic: { type: String, default: null },
     metric: { type: String, default: null },
-    filters: { type: Object, required: true },
+    filters: { type: Object, default: null },
+    /** Another explain endpoint (e.g. "wallet.drawer.explain"); it gets `payload` plus the language. */
+    routeName: { type: String, default: "finance.explain" },
+    payload: { type: Object, default: null },
+    /** The organization feature the button needs (null: any organization; AI credits still apply). */
+    feature: { type: String, default: "finance" },
+    /** Shown above the answer in place of the period, e.g. "Ana's shift, Dec 2". */
+    subtitle: { type: String, default: null },
+    testId: { type: String, default: "finance-explain" },
     aiEnabled: { type: Boolean, default: false },
     label: { type: String, default: "Explain this" },
     title: { type: String, default: "Explanation" },
@@ -25,7 +33,8 @@ const props = defineProps({
 
 const { getRoute } = useDomainRoutes();
 const page = usePage();
-const aiFeatureOn = computed(() => !!page.props.domainFeatures?.finance);
+const aiFeatureOn = computed(() => props.feature === null || !!page.props.domainFeatures?.[props.feature]);
+const periodLabel = computed(() => props.subtitle ?? (props.filters ? `${props.filters.start_date} to ${props.filters.end_date}` : ""));
 
 const open = ref(false);
 const loading = ref(false);
@@ -42,15 +51,18 @@ async function fetchExplanation() {
     loading.value = true;
     error.value = "";
     try {
-        const { data } = await axios.post(getRoute("finance.explain"), {
-            topic: props.topic,
-            metric: props.metric ?? undefined,
-            language: language.value,
-            period: props.filters.key,
-            start_date: props.filters.key === "custom" ? props.filters.start_date : undefined,
-            end_date: props.filters.key === "custom" ? props.filters.end_date : undefined,
-            location_id: props.filters.location_id ?? undefined,
-        });
+        const body = props.payload
+            ? { ...props.payload, language: language.value }
+            : {
+                  topic: props.topic,
+                  metric: props.metric ?? undefined,
+                  language: language.value,
+                  period: props.filters.key,
+                  start_date: props.filters.key === "custom" ? props.filters.start_date : undefined,
+                  end_date: props.filters.key === "custom" ? props.filters.end_date : undefined,
+                  location_id: props.filters.location_id ?? undefined,
+              };
+        const { data } = await axios.post(getRoute(props.routeName), body);
         answer.value = data;
     } catch (e) {
         error.value = e?.response?.data?.message || "Could not get an explanation right now. Please try again.";
@@ -58,6 +70,15 @@ async function fetchExplanation() {
         loading.value = false;
     }
 }
+
+// Another shift or day: the last answer was about something else.
+watch(
+    () => JSON.stringify(props.payload),
+    () => {
+        answer.value = null;
+        error.value = "";
+    },
+);
 
 function show() {
     open.value = true;
@@ -71,7 +92,7 @@ function switchLanguage() {
 </script>
 
 <template>
-    <!-- Only for organizations given AI support (a super admin turns it on). -->
+    <!-- Only for organizations given the feature (a super admin turns it on); AI credits apply everywhere. -->
     <template v-if="aiFeatureOn">
     <a-tooltip :title="aiEnabled ? null : 'The AI assistant is not set up yet'">
         <a-button
@@ -79,7 +100,7 @@ function switchLanguage() {
             :size="size"
             :disabled="!aiEnabled"
             :class="link ? '!h-auto !p-0' : ''"
-            data-testid="finance-explain"
+            :data-testid="testId"
             @click.stop="show"
         >
             <span class="inline-flex items-center gap-1">
@@ -91,7 +112,7 @@ function switchLanguage() {
 
     <a-drawer v-model:visible="open" :title="title" placement="right" :width="drawerWidth" destroy-on-close>
         <div class="mb-4 flex items-center justify-between gap-2">
-            <span class="text-xs text-gray-500">{{ filters.start_date }} to {{ filters.end_date }}</span>
+            <span class="text-xs text-gray-500">{{ periodLabel }}</span>
             <a-radio-group v-model:value="language" size="small" :disabled="loading" @change="switchLanguage">
                 <a-radio-button value="en">English</a-radio-button>
                 <a-radio-button value="taglish">Taglish</a-radio-button>

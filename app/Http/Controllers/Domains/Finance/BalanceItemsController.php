@@ -48,14 +48,16 @@ class BalanceItemsController extends Controller
         $today = today();
 
         $accounts = FinancialAccount::query()->forDomain($slug)->orderBy('name')
-            ->with(['balances' => fn ($q) => $q->with('user:id,name')->limit(50), 'paymentCardType:id,name,kind'])
+            ->with(['balances' => fn ($q) => $q->with('user:id,name')->limit(50), 'channels' => fn ($q) => $q->with('location:id,name')->orderBy('name')])
             ->get()
             ->map(function (FinancialAccount $a) use ($today) {
                 $position = $a->positionOn($today->toDateString());
 
                 return [
-                    ...$a->only(['id', 'name', 'type', 'account_number', 'is_active', 'payment_card_type_id']),
-                    'channel' => $a->paymentCardType?->name,
+                    ...$a->only(['id', 'name', 'type', 'account_number', 'is_active']),
+                    // The store channels that pay into it: their money is this account's.
+                    'channel_ids' => $a->channels->pluck('id')->values(),
+                    'channels' => $a->channels->map(fn (PaymentCardType $c) => ['id' => $c->id, 'name' => $c->name, 'location' => $c->location?->name, 'is_active' => (bool) $c->is_active])->values(),
                     'balance' => $position['balance'],
                     'as_of' => $position['as_of'],
                     'received_since' => $position['received'],
@@ -101,8 +103,9 @@ class BalanceItemsController extends Controller
                 'other_liabilities' => round((float) $otherLiabilities->whereNull('settled_date')->sum('amount'), 2),
             ],
             'tab' => in_array($request->query('tab'), ['accounts', 'loans', 'assets', 'investments', 'liabilities'], true) ? $request->query('tab') : 'accounts',
-            'channels' => PaymentCardType::query()->forDomain($slug)->active()->with('location:id,name')->orderBy('name')->get(['id', 'name', 'kind', 'location_id'])
-                ->map(fn (PaymentCardType $t) => ['id' => $t->id, 'name' => $t->name, 'kind' => $t->kind, 'location' => $t->location?->name]),
+            'channels' => PaymentCardType::query()->forDomain($slug)->active()->with('location:id,name')->orderBy('name')->get(['id', 'name', 'kind', 'location_id', 'financial_account_id'])
+                ->map(fn (PaymentCardType $t) => ['id' => $t->id, 'name' => $t->name, 'kind' => $t->kind, 'location' => $t->location?->name, 'financial_account_id' => $t->financial_account_id]),
+            'channelKindTypes' => FinancialAccount::TYPES_FOR_CHANNEL_KIND,
             'liabilityCategories' => OtherLiability::CATEGORIES,
             'locations' => InventoryLocation::query()->forDomain($slug)->active()->orderBy('name')->get(['id', 'name', 'type']),
             'paymentMethods' => Expense::PAYMENT_METHODS,
@@ -119,15 +122,14 @@ class BalanceItemsController extends Controller
         $data = $this->validateAccount($request, $domain);
 
         DB::transaction(function () use ($request, $domain, $data) {
-            $account = FinancialAccount::query()->create(['domain' => $domain->name_slug, ...collect($data)->except(['balance', 'as_of_date'])->all()]);
-            if (isset($data['balance'])) {
-                $account->balances()->create([
-                    'as_of_date' => $data['as_of_date'] ?? today()->toDateString(),
-                    'balance' => $data['balance'],
-                    'note' => 'Starting balance',
-                    'user_id' => $request->user()->id,
-                ]);
-            }
+            $account = FinancialAccount::createWithBalance(
+                $domain->name_slug,
+                $data,
+                isset($data['balance']) ? (float) $data['balance'] : null,
+                $data['as_of_date'] ?? null,
+                (int) $request->user()->id,
+            );
+            $this->linkChannels($account, $data['channel_ids'] ?? []);
         });
 
         return back()->with('success', 'Account added.');
@@ -136,7 +138,13 @@ class BalanceItemsController extends Controller
     public function updateAccount(Request $request, Domain $domain, FinancialAccount $account): RedirectResponse
     {
         abort_unless($account->domain === $domain->name_slug, 404);
-        $account->update(collect($this->validateAccount($request, $domain, $account))->except(['balance', 'as_of_date'])->all());
+        $data = $this->validateAccount($request, $domain, $account);
+        DB::transaction(function () use ($account, $data) {
+            $account->update(collect($data)->only(['name', 'type', 'account_number', 'is_active'])->all());
+            if (array_key_exists('channel_ids', $data)) {
+                $this->linkChannels($account, $data['channel_ids'] ?? []);
+            }
+        });
 
         return back()->with('success', 'Account updated.');
     }
@@ -426,14 +434,32 @@ class BalanceItemsController extends Controller
         ];
     }
 
+    /** Points exactly these channels at the account; its other channels pay into no account. */
+    private function linkChannels(FinancialAccount $account, array $channelIds): void
+    {
+        $ids = array_map('intval', $channelIds);
+        PaymentCardType::query()->where('financial_account_id', $account->id)->whereNotIn('id', $ids)->update(['financial_account_id' => null]);
+        if ($ids) {
+            PaymentCardType::query()->forDomain($account->domain)->whereIn('id', $ids)->update(['financial_account_id' => $account->id]);
+        }
+    }
+
+    /** @return list<string> the channel kinds that can pay into an account of this type */
+    private function channelKindsFor(string $type): array
+    {
+        return array_keys(array_filter(FinancialAccount::TYPES_FOR_CHANNEL_KIND, fn (array $types) => in_array($type, $types, true)));
+    }
+
     private function validateAccount(Request $request, Domain $domain, ?FinancialAccount $account = null): array
     {
         return $request->validate([
             'name' => ['required', 'string', 'max:120', Rule::unique('financial_accounts', 'name')->where('domain', $domain->name_slug)->ignore($account?->id)],
             'type' => ['required', Rule::in(FinancialAccount::TYPES)],
             'account_number' => ['nullable', 'string', 'max:60'],
-            // Sales paid through this channel are added to the account's balance.
-            'payment_card_type_id' => ['nullable', 'integer', Rule::exists('payment_card_types', 'id')->where('domain', $domain->name_slug)],
+            // The store channels that pay into it (each channel pays into one account).
+            'channel_ids' => ['sometimes', 'nullable', 'array'],
+            'channel_ids.*' => ['integer', 'distinct', Rule::exists('payment_card_types', 'id')->where('domain', $domain->name_slug)
+                ->whereIn('kind', $this->channelKindsFor((string) $request->input('type')))],
             'is_active' => ['boolean'],
             'balance' => ['nullable', 'numeric', 'min:-99999999.99', 'max:999999999.99'],
             'as_of_date' => ['nullable', 'date', 'before_or_equal:today'],

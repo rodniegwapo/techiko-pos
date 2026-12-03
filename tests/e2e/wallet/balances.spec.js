@@ -48,13 +48,14 @@ test.describe("Where money is", () => {
         await expect(card.getByTestId("channel-balance-amount")).toHaveText(money(before + 25));
     });
 
-    test("Manage channels opens the payment channels", async ({ page }) => {
+    test("the Payment channels tab opens the payment channels, marked as its own tab", async ({ page }) => {
         await page.goto(balancesUrl);
 
-        await page.getByTestId("balances-tab-channels").click();
+        await page.getByTestId("wallet-tab-channels").click();
 
         await expect(page).toHaveURL(/\/payment-card-types/);
         await expect(page.getByRole("heading", { name: "Payment channels" })).toBeVisible();
+        await expect(page.getByTestId("wallet-tab-channels")).toHaveClass(/border-teal-600/);
         await expect(page.getByTestId("drawer-expected"), "the drawer has its own page now").toHaveCount(0);
     });
 });

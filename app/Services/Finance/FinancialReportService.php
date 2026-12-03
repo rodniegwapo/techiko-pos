@@ -15,6 +15,7 @@ use App\Models\Finance\OwnerInvestment;
 use App\Models\Finance\SupplierBill;
 use App\Models\Finance\SupplierPayment;
 use App\Models\InventoryLocation;
+use App\Models\PaymentCardType;
 use App\Models\ProductInventory;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -23,6 +24,7 @@ use App\Models\WalletCashMovement;
 use App\Models\WalletCashReconciliation;
 use App\Services\Reports\ProfitAndLossService;
 use App\Support\Wallet\CashOnHand;
+use App\Support\Wallet\ChannelBalances;
 use App\Support\Wallet\WalletCashBridgeExpected;
 use App\Support\Wallet\WalletCashDailyExpected;
 use App\Support\Wallet\WarehouseFund;
@@ -54,9 +56,9 @@ class FinancialReportService
     public function __construct(private readonly ProfitAndLossService $pnl) {}
 
     /**
-     * The period being looked at and the one it is compared with. Presets compare like with like
-     * (this month so far against the same days last month); a custom range is compared with the
-     * same number of days just before it.
+     * The period being looked at and the one it is compared with. Presets compare with the whole
+     * period before (this month so far against all of last month, as Profit & Loss does); a custom
+     * range is compared with the same number of days just before it.
      *
      * @return array{period: string, start: Carbon, end: Carbon, previous_start: Carbon, previous_end: Carbon}
      */
@@ -75,15 +77,17 @@ class FinancialReportService
             default => [$today->copy()->startOfMonth(), $today->copy()->endOfDay()],
         };
 
+        // This week, month or year so far is compared with the whole of the one before, as the
+        // Profit & Loss report does, so the two show the same figures for last month.
         [$previousStart, $previousEnd] = match ($period) {
             'today' => [$start->copy()->subDay(), $end->copy()->subDay()],
-            'week' => [$start->copy()->subWeek(), $end->copy()->subWeek()],
-            'year' => [$start->copy()->subYearNoOverflow(), $end->copy()->subYearNoOverflow()],
+            'week' => [$start->copy()->subWeek(), $start->copy()->subWeek()->endOfWeek()],
+            'year' => [$start->copy()->subYearNoOverflow(), $start->copy()->subYearNoOverflow()->endOfYear()],
             'custom' => [
                 $start->copy()->subDays((int) round($start->diffInDays($end->copy()->startOfDay())) + 1),
                 $start->copy()->subDay()->endOfDay(),
             ],
-            default => [$start->copy()->subMonthNoOverflow(), $end->copy()->subMonthNoOverflow()],
+            default => [$start->copy()->subMonthNoOverflow(), $start->copy()->subMonthNoOverflow()->endOfMonth()],
         };
 
         return [
@@ -799,13 +803,15 @@ class FinancialReportService
 
     /**
      * Balances the owner recorded for each bank and e-wallet account: the latest on or before
-     * each day. A day before the first recorded balance shows null.
+     * each day, plus what moved through its store channels since. A day before the first recorded
+     * balance shows null. Payment channels that pay into no account follow as their own lines
+     * (their balance on Where money is), so every channel's money counts once.
      *
      * @return array{accounts: list<array<string, mixed>>, opening_total: float|null, closing_total: float}
      */
     public function accountBalances(string $domain, ?string $openingDate, string $closingDate): array
     {
-        $accounts = FinancialAccount::query()->forDomain($domain)->where('is_active', true)->with('paymentCardType')->orderBy('name')->get()
+        $accounts = FinancialAccount::query()->forDomain($domain)->where('is_active', true)->with(['channels' => fn ($q) => $q->with('location:id,name')->orderBy('name')])->orderBy('name')->get()
             ->map(function (FinancialAccount $account) use ($openingDate, $closingDate) {
                 $closing = $account->positionOn($closingDate);
 
@@ -816,11 +822,33 @@ class FinancialReportService
                     'opening' => $openingDate ? $account->balanceOn($openingDate) : null,
                     'balance' => $closing['balance'] ?? 0.0,
                     'as_of' => $closing['as_of'],
-                    // Sales paid through the linked channel since that balance was entered.
+                    // What its channels took in or paid out since that balance was entered.
                     'received_since' => $closing['received'],
-                    'channel' => $account->paymentCardType?->name,
+                    'channel' => $account->channels->map(fn (PaymentCardType $c) => $c->name)->implode(', ') ?: null,
+                    'is_channel' => false,
                 ];
             });
+
+        $unlinked = PaymentCardType::query()->forDomain($domain)->whereNull('financial_account_id')
+            ->with('location:id,name')->orderBy('name')->get(['id', 'name', 'kind', 'location_id'])
+            ->map(function (PaymentCardType $channel) use ($domain, $openingDate, $closingDate) {
+                $balance = ChannelBalances::changeBetween($domain, [$channel], null, $closingDate);
+                $opening = $openingDate ? ChannelBalances::changeBetween($domain, [$channel], null, $openingDate) : null;
+
+                return [
+                    'id' => 'channel:'.$channel->id,
+                    'name' => $channel->name.($channel->location ? ' · '.$channel->location->name : ''),
+                    'type' => $channel->kind === 'ewallet' ? 'ewallet' : 'bank',
+                    'opening' => $opening,
+                    'balance' => $balance,
+                    'as_of' => $closingDate,
+                    'received_since' => $balance,
+                    'channel' => $channel->name,
+                    'is_channel' => true,
+                ];
+            })
+            ->filter(fn (array $c) => $c['balance'] != 0 || ($c['opening'] ?? 0) != 0);
+        $accounts = $accounts->concat($unlinked)->values();
 
         return [
             'accounts' => $accounts->all(),

@@ -9,6 +9,7 @@ use App\Http\Controllers\Domains\CreditController;
 use App\Http\Controllers\Domains\CustomerController;
 use App\Http\Controllers\Domains\DashboardController;
 use App\Http\Controllers\Domains\DiningTableController;
+use App\Http\Controllers\Domains\DrawerExplainController;
 use App\Http\Controllers\Domains\DomainSettingsController;
 use App\Http\Controllers\Domains\ExpenseCategoryController;
 use App\Http\Controllers\Domains\ExpenseController;
@@ -45,6 +46,7 @@ use App\Http\Controllers\Domains\UserController;
 use App\Http\Controllers\Domains\UserPinController;
 use App\Http\Controllers\Domains\VatReportController;
 use App\Http\Controllers\Domains\WalletCashMovementController;
+use App\Http\Controllers\Domains\WalletExplainController;
 use App\Http\Controllers\Domains\WalletPagesController;
 use App\Http\Controllers\MandatoryDiscountController;
 use App\Http\Controllers\Products\DiscountController;
@@ -323,8 +325,13 @@ Route::prefix('domains/{domain:name_slug}')
         // Cash & wallet: Today's drawer, Cash in & out, Where money is, Drawer history
         Route::prefix('wallet')->name('wallet.')->group(function () {
             Route::get('/drawer', [WalletPagesController::class, 'drawer'])->name('drawer');
+            // "Explain my drawer": the AI puts a shift's or the day's figures into words (AI credits).
+            Route::post('/drawer/explain', DrawerExplainController::class)->name('drawer.explain');
+            Route::post('/explain', WalletExplainController::class)->name('explain');
             Route::get('/cash-in-out', [WalletPagesController::class, 'cashInOut'])->name('cash-in-out');
             Route::get('/balances', [WalletPagesController::class, 'balances'])->name('balances');
+            // Where a balance on Where money is comes from: the parts that add up to it, and who added them.
+            Route::get('/balances/breakdown', [WalletPagesController::class, 'balanceBreakdown'])->name('balances.breakdown');
             Route::get('/history', [WalletPagesController::class, 'history'])->name('history');
             // The old all-in-one page: sends old links to the right page above.
             Route::get('/money-movement', [PaymentCardTypeController::class, 'moneyMovement'])->name('money-movement');

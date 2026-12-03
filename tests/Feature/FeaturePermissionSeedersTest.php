@@ -10,6 +10,7 @@ use Database\Seeders\FinancePermissionSeeder;
 use Database\Seeders\ProductModifierPermissionSeeder;
 use Database\Seeders\PurchasingPermissionSeeder;
 use Database\Seeders\RegisterShiftPermissionSeeder;
+use Database\Seeders\DrawerAiPermissionSeeder;
 use Database\Seeders\ShiftSpotCheckPermissionSeeder;
 use Database\Seeders\SalesHistoryPermissionSeeder;
 use Database\Seeders\SalesImportPermissionSeeder;
@@ -161,6 +162,28 @@ class FeaturePermissionSeedersTest extends TestCase
             $this->sorted(array_values(array_diff($routes, ['register-shifts.show']))),
             $this->sorted([...RegisterShiftPermissionSeeder::TILL_ROUTES, ...RegisterShiftPermissionSeeder::REVIEW_ROUTES, ...ShiftSpotCheckPermissionSeeder::ROUTES]),
         );
+    }
+
+    public function test_everyone_on_the_till_can_ask_the_ai_to_explain_their_drawer(): void
+    {
+        $roles = array_map(fn ($name) => $this->role($name), ['cashier', 'supervisor', 'manager', 'admin']);
+
+        $this->seed(DrawerAiPermissionSeeder::class);
+        $this->seed(DrawerAiPermissionSeeder::class);
+
+        // Which shifts and whether short or over is shown is DrawerExplainController's rule.
+        foreach ($roles as $role) {
+            $this->assertContains('wallet.drawer.explain', $this->routesOf($role));
+        }
+        $this->assertSame(1, Permission::query()->where('route_name', 'wallet.drawer.explain')->count());
+
+        $routes = [];
+        foreach (Route::getRoutes() as $route) {
+            if (str_starts_with((string) $route->getName(), 'domains.wallet.drawer.')) {
+                $routes[] = preg_replace('/^domains\./', '', $route->getName());
+            }
+        }
+        $this->assertSame($this->sorted($routes), $this->sorted(DrawerAiPermissionSeeder::ROUTES));
     }
 
     public function test_everyone_on_the_till_can_spot_check_a_drawer(): void

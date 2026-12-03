@@ -26,7 +26,7 @@ const options = computed(() => {
     const types = TYPES_FOR_METHOD[props.form.payment_method] ?? [];
     return props.accounts
         .filter((a) => types.includes(a.type))
-        .map((a) => ({ value: a.id, label: a.name, linked: !!a.payment_card_type_id }));
+        .map((a) => ({ value: a.id, label: a.name, linked: (a.channels_count ?? 0) > 0 }));
 });
 
 const picked = computed(() => options.value.find((o) => o.value === props.form.financial_account_id));
@@ -35,8 +35,8 @@ const help = computed(() => {
     if (props.form.errors.financial_account_id) return props.form.errors.financial_account_id;
     if (!picked.value) return undefined;
     return picked.value.linked
-        ? "Taken off this account's payment channel in Cash & wallet."
-        : "Not linked to a payment channel, so no wallet balance changes. Link it under Finance → Bank, loans & equipment.";
+        ? "Taken off this account's payment channel in Cash & wallet (the one at this store when it has one there)."
+        : "No payment channel pays into this account, so no wallet balance changes. Connect one under Cash & wallet → Payment channels.";
 });
 
 // Another method, or an account that doesn't fit it: nothing to keep.

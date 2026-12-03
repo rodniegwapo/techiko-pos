@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Finance\FinancialAccount;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -61,5 +62,11 @@ class PaymentCardType extends Model
     public function sales(): HasMany
     {
         return $this->hasMany(Sale::class);
+    }
+
+    /** The bank or e-wallet account this channel pays into (shared by the same account's channels at other stores). */
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(FinancialAccount::class, 'financial_account_id');
     }
 }

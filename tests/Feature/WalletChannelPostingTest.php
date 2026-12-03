@@ -80,10 +80,14 @@ class WalletChannelPostingTest extends TestCase
 
     private function account(?PaymentCardType $channel, string $type = 'ewallet'): FinancialAccount
     {
-        return FinancialAccount::query()->create([
+        $account = FinancialAccount::query()->create([
             'domain' => $this->domain->name_slug, 'name' => 'Account '.Str::random(4), 'type' => $type,
-            'is_active' => true, 'payment_card_type_id' => $channel?->id,
+            'is_active' => true,
         ]);
+        // The channel says which account it pays into.
+        $channel?->update(['financial_account_id' => $account->id]);
+
+        return $account;
     }
 
     private function user(int $level = 3): User

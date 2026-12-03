@@ -15,7 +15,8 @@ use Illuminate\Support\Str;
  * investment) in step with the wallet ledger, linked through the record's wallet_cash_movement_id:
  * - paid from (or into) the cash register: a line in that store's drawer;
  * - paid by bank or e-wallet from an account linked to a payment channel: a line on that channel,
- *   at the channel's store, so the channel's balance follows;
+ *   at the channel's store (the account's channel at the record's store when it has one there), so
+ *   the channel's balance follows;
  * - anything else: no line.
  * A line on a closed day can't be added, changed or removed.
  */
@@ -108,13 +109,14 @@ class CashRegisterPosting
             return null;
         }
 
-        $channelId = FinancialAccount::query()
-            ->where('domain', $record->domain)
-            ->whereKey($accountId)
-            ->value('payment_card_type_id');
-        $channel = $channelId
-            ? PaymentCardType::query()->forDomain($record->domain)->find($channelId, ['id', 'location_id'])
-            : null;
+        // The account's channel at the record's store, else its first channel.
+        $channel = PaymentCardType::query()
+            ->forDomain($record->domain)
+            ->where('financial_account_id', $accountId)
+            ->whereIn('financial_account_id', FinancialAccount::query()->where('domain', $record->domain)->select('id'))
+            ->orderByRaw('CASE WHEN location_id = ? THEN 0 ELSE 1 END', [(int) $record->location_id])
+            ->orderBy('id')
+            ->first(['id', 'location_id']);
 
         return $channel ? [(int) $channel->location_id, (int) $channel->id] : null;
     }

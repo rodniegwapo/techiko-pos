@@ -409,6 +409,17 @@ const menuItems = [
             },
         ],
     },
+    // Its own sidebar entry (Cash & wallet shows as one), and a tab inside the wallet too.
+    {
+        key: "wallet-payment-channels",
+        title: "Payment channels",
+        icon: IconCreditCard,
+        routeName: "payment-card-types.index",
+        path: "/payment-card-types",
+        section: "money",
+        domainOnly: true,
+        keywords: "gcash maya e-wallet bank card terminal payment methods channels accept",
+    },
     {
         key: "users",
         title: "Users",
