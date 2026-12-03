@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Notifications\MonthlyReviewReady;
 use App\Services\Ai\FinanceTools;
 use App\Services\Finance\FinancialInsightService;
+use App\Services\Wallet\SalePaymentWalletPosting;
 use App\Services\Finance\FinancialReportService;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -216,13 +217,15 @@ class FinanceHistoryTest extends TestCase
 
         $this->actingAs($ctx['user'])
             ->post($this->url($ctx, 'finance.accounts.store'), [
-                'name' => 'GCash wallet', 'type' => 'ewallet', 'payment_card_type_id' => $gcash->id,
+                'name' => 'GCash wallet', 'type' => 'ewallet', 'channel_ids' => [$gcash->id],
                 'balance' => 1000, 'as_of_date' => today()->subDay()->toDateString(),
             ])->assertSessionHasNoErrors();
 
-        // Paid through GCash before and after the balance was entered; only after counts.
-        $this->sell($ctx, 5, ['payment_method' => 'e-wallet', 'payment_card_type_id' => $gcash->id, 'transaction_date' => now()->subDays(2)]);
-        $this->sell($ctx, 10, ['payment_method' => 'e-wallet', 'payment_card_type_id' => $gcash->id]);
+        // Paid through GCash before and after the balance was entered; only after counts. Like the
+        // till does, an e-wallet sale posts its line on the channel.
+        $posting = app(SalePaymentWalletPosting::class);
+        $posting->postForCompletedSale($this->sell($ctx, 5, ['payment_method' => 'e-wallet', 'payment_card_type_id' => $gcash->id, 'transaction_date' => now()->subDays(2)]));
+        $posting->postForCompletedSale($this->sell($ctx, 10, ['payment_method' => 'e-wallet', 'payment_card_type_id' => $gcash->id]));
         $this->sell($ctx, 3); // cash: not this account
 
         $account = FinancialAccount::query()->sole();

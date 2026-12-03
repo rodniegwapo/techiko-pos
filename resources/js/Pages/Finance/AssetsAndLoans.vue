@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Head, Link, router, useForm } from "@inertiajs/vue3";
 import dayjs from "dayjs";
 import { message } from "ant-design-vue";
@@ -23,6 +23,7 @@ const props = defineProps({
     investments: { type: Array, default: () => [] },
     otherLiabilities: { type: Array, default: () => [] },
     channels: { type: Array, default: () => [] },
+    channelKindTypes: { type: Object, default: () => ({ ewallet: ["ewallet"], bank: ["bank", "other"], card: ["bank", "other"] }) },
     liabilityCategories: { type: Array, default: () => [] },
     totals: { type: Object, required: true },
     tab: { type: String, default: "accounts" },
@@ -73,7 +74,26 @@ function remove(routeName, params, label) {
 /*** === ACCOUNTS === ***/
 const accountModal = ref(false);
 const editingAccount = ref(null);
-const accountForm = useForm({ name: "", type: "bank", account_number: "", payment_card_type_id: null, is_active: true, balance: null, as_of_date: today() });
+const accountForm = useForm({ name: "", type: "bank", account_number: "", channel_ids: [], is_active: true, balance: null, as_of_date: today() });
+
+/** Store channels that can pay into an account of the form's type; one already in another account says so. */
+const channelOptions = computed(() =>
+    props.channels
+        .filter((c) => (props.channelKindTypes[c.kind] ?? []).includes(accountForm.type))
+        .map((c) => {
+            const elsewhere = c.financial_account_id && c.financial_account_id !== editingAccount.value?.id;
+            const other = elsewhere ? props.accounts.find((a) => a.id === c.financial_account_id)?.name : null;
+            return {
+                value: c.id,
+                label: `${c.name}${c.location ? ` · ${c.location}` : ""}${other ? ` (now in ${other})` : ""}`,
+            };
+        }),
+);
+// Another type: drop channels that can't pay into it.
+watch(() => accountForm.type, () => {
+    const allowed = new Set(channelOptions.value.map((o) => o.value));
+    accountForm.channel_ids = accountForm.channel_ids.filter((id) => allowed.has(id));
+});
 function openAccount(row = null) {
     editingAccount.value = row;
     accountForm.clearErrors();
@@ -81,7 +101,7 @@ function openAccount(row = null) {
     if (row) {
         Object.assign(accountForm, {
             name: row.name, type: row.type, account_number: row.account_number ?? "",
-            payment_card_type_id: row.payment_card_type_id, is_active: row.is_active,
+            channel_ids: [...(row.channel_ids ?? [])], is_active: row.is_active,
         });
     } else accountForm.as_of_date = today();
     accountModal.value = true;
@@ -280,8 +300,8 @@ const investmentColumns = [
                                     <template v-if="column.key === 'name'">
                                         <span :class="record.is_active ? 'font-medium text-gray-900' : 'text-gray-400 line-through'">{{ record.name }}</span>
                                         <div class="text-xs text-gray-500">{{ typeLabel[record.type] }}{{ record.account_number ? ` · ${record.account_number}` : "" }}</div>
-                                        <div v-if="record.channel" class="text-xs text-blue-600" data-testid="account-channel">
-                                            Fed by {{ record.channel }}<template v-if="record.received_since > 0">: +{{ formattedTotal(record.received_since) }} in sales since the last balance</template>
+                                        <div v-if="record.channels?.length" class="text-xs text-blue-600" data-testid="account-channel">
+                                            Used by {{ record.channels.map((c) => c.location ? `${c.name} (${c.location})` : c.name).join(", ") }}<template v-if="record.received_since">: {{ record.received_since > 0 ? "+" : "−" }}{{ formattedTotal(Math.abs(record.received_since)) }} through them since the last balance</template>
                                         </div>
                                         <div v-if="record.paid_out_since > 0" class="text-xs text-gray-500" data-testid="account-paid-out">
                                             Includes −{{ formattedTotal(record.paid_out_since) }} in expenses &amp; supplier bills paid since the last balance entry.
@@ -497,11 +517,11 @@ const investmentColumns = [
                     </a-form-item>
                     <a-form-item label="Account number (optional)"><a-input v-model:value="accountForm.account_number" /></a-form-item>
                 </div>
-                <a-form-item label="Customers pay into it through (optional)"
-                    :validate-status="accountForm.errors.payment_card_type_id ? 'error' : ''">
+                <a-form-item label="Store payment channels that pay into it (optional)"
+                    :validate-status="accountForm.errors.channel_ids || accountForm.errors['channel_ids.0'] ? 'error' : ''">
                     <template #help>
-                        <span v-if="accountForm.errors.payment_card_type_id">{{ accountForm.errors.payment_card_type_id }}</span>
-                        <span v-else-if="channels.length">Sales paid through this payment channel are added to the balance automatically, until you enter a new balance.</span>
+                        <span v-if="accountForm.errors.channel_ids || accountForm.errors['channel_ids.0']">{{ accountForm.errors.channel_ids || accountForm.errors['channel_ids.0'] }}</span>
+                        <span v-else-if="channels.length">Pick each store's channel for this account (e.g. BDO at both stores). Their sales, transfers and corrections move this balance, until you enter a new one.</span>
                         <span v-else>
                             No payment channels yet.
                             <Link v-if="hasPermission('payment-card-types.index')" :href="getRoute('payment-card-types.index')"
@@ -511,8 +531,8 @@ const investmentColumns = [
                             <template v-else>Ask an admin to add a card terminal, e-wallet or bank under Wallet → Payment channels.</template>
                         </span>
                     </template>
-                    <a-select v-model:value="accountForm.payment_card_type_id" allow-clear placeholder="Not linked" data-testid="account-channel-select"
-                        :options="channels.map((c) => ({ value: c.id, label: c.location ? `${c.name} · ${c.location}` : c.name }))" />
+                    <a-select v-model:value="accountForm.channel_ids" mode="multiple" allow-clear placeholder="Not linked" data-testid="account-channel-select"
+                        :options="channelOptions" />
                 </a-form-item>
                 <div v-if="!editingAccount" class="grid grid-cols-1 gap-x-4 md:grid-cols-2">
                     <a-form-item label="Current balance" :validate-status="accountForm.errors.balance ? 'error' : ''" :help="accountForm.errors.balance">

@@ -56,6 +56,23 @@
                 </a-select>
             </a-form-item>
 
+            <!-- Which of the store's channels it went into: its balance on Where money is goes up. -->
+            <a-form-item
+                v-if="formData.payment_method !== 'cash'"
+                :label="channelLabel"
+                name="payment_card_type_id"
+                :help="channels.length ? undefined : `No ${channelWord} set up at this store: the payment is recorded, but no channel balance changes.`"
+            >
+                <a-select
+                    v-model:value="formData.payment_card_type_id"
+                    :loading="channelsLoading"
+                    :disabled="!channels.length"
+                    :placeholder="`Choose the ${channelWord}`"
+                    data-testid="credit-payment-channel"
+                    :options="channels.map((c) => ({ value: c.id, label: c.name }))"
+                />
+            </a-form-item>
+
             <!-- Apply to Invoices -->
             <a-form-item
                 class="md:col-span-2"
@@ -121,7 +138,9 @@
 import { ref, computed, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { useCredit } from "@/Composables/useCredit";
+import { useDomainRoutes } from "@/Composables/useDomainRoutes";
 import { notification } from "ant-design-vue";
+import axios from "axios";
 
 const isMdUp = useMediaQuery("(min-width: 768px)");
 const modalWidth = computed(() =>
@@ -157,10 +176,37 @@ const { recordPayment, loading } = useCredit();
 // Form reference
 const formRef = ref(null);
 
+const { getRoute } = useDomainRoutes();
+
+/** The store's active channels of the picked method's kind (GCash for e-wallet…); the only one is picked for you. */
+const KIND_FOR_METHOD = { card: "card", "e-wallet": "ewallet", bank: "bank" };
+const channels = ref([]);
+const channelsLoading = ref(false);
+const channelWord = computed(() => ({ card: "card terminal", "e-wallet": "e-wallet", bank: "bank" })[formData.value.payment_method] ?? "channel");
+const channelLabel = computed(() => ({ card: "Card terminal", "e-wallet": "Paid into (e-wallet)", bank: "Paid into (bank)" })[formData.value.payment_method] ?? "Channel");
+
+async function loadChannels() {
+    const kind = KIND_FOR_METHOD[formData.value.payment_method];
+    formData.value.payment_card_type_id = null;
+    channels.value = [];
+    if (!kind) return;
+    channelsLoading.value = true;
+    try {
+        const { data } = await axios.get(getRoute("payment-card-types.list"), { params: { kind } });
+        channels.value = data?.data ?? [];
+        if (channels.value.length === 1) formData.value.payment_card_type_id = channels.value[0].id;
+    } catch {
+        channels.value = [];
+    } finally {
+        channelsLoading.value = false;
+    }
+}
+
 // Form data
 const formData = ref({
     amount: null,
     payment_method: "cash",
+    payment_card_type_id: null,
     transaction_ids: [],
     reference_number: "",
     notes: "",
@@ -179,6 +225,7 @@ watch(
             formData.value = {
                 amount: null,
                 payment_method: "cash",
+                payment_card_type_id: null,
                 transaction_ids: props.preselectedInvoiceId
                     ? [props.preselectedInvoiceId]
                     : [],
@@ -188,6 +235,8 @@ watch(
         }
     }
 );
+
+watch(() => formData.value.payment_method, loadChannels);
 
 // Submit handler
 const handleSubmit = async () => {
@@ -212,6 +261,8 @@ const handleSubmit = async () => {
             transaction_type: "payment",
             amount: Number(formData.value.amount),
             payment_method: formData.value.payment_method,
+            payment_card_type_id:
+                formData.value.payment_method !== "cash" ? formData.value.payment_card_type_id ?? undefined : undefined,
             transaction_ids:
                 formData.value.transaction_ids.length > 0
                     ? formData.value.transaction_ids.map((id) => Number(id))

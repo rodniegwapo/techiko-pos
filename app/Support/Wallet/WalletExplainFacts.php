@@ -24,36 +24,6 @@ final class WalletExplainFacts
     /** Most lines a sheet lists one by one; the rest are only in the totals. */
     private const LINES = 15;
 
-    /** The same plain words as walletLabels.js, so the AI names lines as the page does. */
-    private const KIND_LABELS = [
-        'cash_sale_topup' => 'Added float',
-        'owner_draw' => 'Owner took cash',
-        'ewallet_transfer_in' => 'Moved into channel',
-        'ewallet_transfer_out' => 'Moved out of channel',
-        'adjustment' => 'Correction',
-        'expense' => 'Expense paid',
-        'supplier_payment' => 'Paid supplier',
-        'other_income' => 'Other income',
-        'loan_received' => 'Loan received',
-        'loan_payment' => 'Loan repayment',
-        'asset_purchase' => 'Equipment bought',
-        'owner_investment' => 'Owner put in money',
-        'sale_payment' => 'Sale',
-        'sale_void' => 'Sale voided',
-        'credit_payment' => 'Credit payment',
-        'owner_transfer_in' => 'Cash from another store',
-        'transfer_out' => 'Transferred out',
-        'transfer_in' => 'Transferred in',
-        'to_cash_on_hand' => 'To Cash on hand',
-        'from_cash_on_hand' => 'From Cash on hand',
-    ];
-
-    private const AUTO_NOTE_LABELS = [
-        'AUTO_CC_OPENING' => 'Opening cash',
-        'AUTO_CC_COUNTED_VARIANCE' => 'Count difference',
-        'AUTO_CC_ENDSHIFT_CASHOUT' => 'Cash out to Cash on hand at end of day',
-    ];
-
     /** Where money is: each place's balance and what made it so. */
     public function forBalances(Domain $domain, InventoryLocation $location, User $user, array $filters, bool $withResult): array
     {
@@ -318,18 +288,18 @@ final class WalletExplainFacts
             ->map(fn (WalletCashMovement $m) => array_filter([
                 'date' => $m->movement_date?->toDateString(),
                 'time' => $m->created_at?->format('g:i A'),
-                'what' => self::AUTO_NOTE_LABELS[trim((string) $m->notes)] ?? $this->kindLabel((string) $m->kind),
+                'what' => WalletKindLabels::line($m),
                 'direction' => $m->direction,
                 'amount' => (float) $m->amount,
                 'by' => $m->user?->name,
-                'note' => str_starts_with((string) $m->notes, 'AUTO_') ? null : $m->notes,
+                'note' => WalletKindLabels::note($m),
             ], fn ($v) => $v !== null && $v !== ''))->values()->all();
     }
 
     /** Counting blind: leave out the automatic line that books a count's difference. */
     private function blind($query, bool $withResult)
     {
-        return $query->when(! $withResult, fn ($q) => $q->where(fn ($q) => $q->whereNull('notes')->orWhere('notes', '!=', 'AUTO_CC_COUNTED_VARIANCE')));
+        return WalletKindLabels::blind($query, $withResult);
     }
 
     /** @param Collection<int, array> $rows */
@@ -345,7 +315,7 @@ final class WalletExplainFacts
 
     private function kindLabel(string $kind): string
     {
-        return self::KIND_LABELS[$kind] ?? str_replace('_', ' ', $kind);
+        return WalletKindLabels::kind($kind);
     }
 
     /** A GET request carrying the page's filters, for the builders that read them from one. */

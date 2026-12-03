@@ -9,6 +9,7 @@ import { useHelpers } from "@/Composables/useHelpers";
 import { CHANNEL_KIND_LABELS, PLACE_GROUPS } from "../walletLabels";
 import BalanceTotals from "./BalanceTotals.vue";
 import MoneyByPlaceTables from "./MoneyByPlaceTables.vue";
+import BalanceBreakdownDrawer from "./BalanceBreakdownDrawer.vue";
 
 /**
  * What the drawer and each payment channel hold now. The drawer shows today's Expected, the same
@@ -34,6 +35,10 @@ const { formattedTotal } = useHelpers();
 // Cards in the same order as the groups: the drawer, e-wallets, then banks and card terminals.
 const groupOrder = (kind) => PLACE_GROUPS.findIndex((g) => g.kinds.includes(kind));
 const orderedChannels = computed(() => [...props.channels].sort((a, b) => groupOrder(a.kind) - groupOrder(b.kind)));
+
+// The balance whose breakdown is open: { key: "drawer" | "channel:{id}", name }.
+const explaining = ref(null);
+const explain = (key, name) => (explaining.value = { key, name });
 
 const canAdjust = computed(() => hasPermission("wallet-cash-ledger.store") && !props.isShiftClosed);
 
@@ -102,6 +107,7 @@ function saveAdjust() {
             :can-adjust="canAdjust"
             :active-location="activeLocation"
             @adjust="openAdjust"
+            @explain="(p) => explain(p.key, p.name)"
         />
         <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div v-if="drawerExpected !== null" class="rounded-lg border border-gray-200 bg-white px-4 py-3 shadow-sm" data-testid="drawer-balance">
@@ -118,6 +124,9 @@ function saveAdjust() {
                 >
                     {{ formattedTotal(drawerExpected) }}
                 </div>
+                <a-button type="link" size="small" class="h-auto !px-0 text-xs" data-testid="place-explain-drawer" @click="explain('drawer', 'Cash drawer')">
+                    Where does this come from?
+                </a-button>
             </div>
             <div
                 v-for="channel in orderedChannels"
@@ -150,8 +159,17 @@ function saveAdjust() {
                 >
                     {{ formattedTotal(channel.balance) }}
                 </div>
+                <a-button type="link" size="small" class="h-auto !px-0 text-xs" :data-testid="`place-explain-channel:${channel.id}`" @click="explain(`channel:${channel.id}`, channel.name)">
+                    Where does this come from?
+                </a-button>
             </div>
         </div>
+        <BalanceBreakdownDrawer
+            :place="explaining?.key ?? null"
+            :place-name="explaining?.name ?? ''"
+            :active-location="activeLocation"
+            @close="explaining = null"
+        />
         <p v-if="channels.length" class="mb-0 mt-2 text-xs text-gray-500">
             A channel's balance is what its sales brought in plus the money moved on it. If it doesn't match its app
             or statement, use "Set actual".

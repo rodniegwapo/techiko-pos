@@ -14,6 +14,7 @@ use App\Support\FinanceAccess;
 use App\Support\RouteFeature;
 use App\Support\RoutePermission;
 use App\Support\Wallet\AllStoresMoney;
+use App\Support\Wallet\BalanceBreakdown;
 use App\Support\Wallet\CashControlSnapshot;
 use App\Support\Wallet\CashOnHand;
 use App\Support\Wallet\ChannelBalances;
@@ -269,6 +270,28 @@ class WalletPagesController extends Controller
             'canSeeAllStores' => $canSeeAllStores,
             'allStores' => $tab === 'stores' ? AllStoresMoney::build($domain, (int) $user->id) : null,
         ]);
+    }
+
+    /**
+     * Where a balance on Where money is comes from: the drawer's Expected today, or a channel's
+     * all-time balance, as the parts that add up to it and the lines behind them (who and when).
+     */
+    public function balanceBreakdown(Request $request, Domain $domain)
+    {
+        abort_unless(RoutePermission::allows($request->user(), 'wallet-cash-ledger.index'), 403);
+        $place = $request->validate([
+            'place' => ['required', 'string', 'regex:/^(drawer|channel:\d+)$/'],
+        ])['place'];
+        $location = WalletLocationResolver::resolve($request, $domain);
+
+        if ($place === 'drawer') {
+            return response()->json(BalanceBreakdown::drawer($domain, $location, now()->toDateString(), (int) $request->user()->id));
+        }
+
+        $breakdown = BalanceBreakdown::channel($domain->name_slug, (int) $location->id, (int) substr($place, strlen('channel:')));
+        abort_if($breakdown === null, 404);
+
+        return response()->json($breakdown);
     }
 
     /** Drawer history became Shifts & counts' store counts: old links land there. */

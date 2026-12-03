@@ -56,7 +56,7 @@ class CreditService
     /**
      * Process a payment against credit
      */
-    public function processPayment(Customer $customer, float $amount, array $transactionIds = [], ?string $paymentMethod = null, ?string $referenceNumber = null, ?string $notes = null, string $transactionType = 'payment', ?int $locationId = null): CreditTransaction
+    public function processPayment(Customer $customer, float $amount, array $transactionIds = [], ?string $paymentMethod = null, ?string $referenceNumber = null, ?string $notes = null, string $transactionType = 'payment', ?int $locationId = null, ?int $channelId = null): CreditTransaction
     {
         $balance = (float) $customer->credit_balance;
 
@@ -65,9 +65,12 @@ class CreditService
             throw new \Exception('Payment amount cannot exceed credit balance.');
         }
 
-        // Paid in cash at a store: the cash goes into that store's drawer, which must not be closed for today.
+        // Paid in cash at a store: the cash goes into that store's drawer. Paid by GCash, card or
+        // bank through one of the store's payment channels: onto that channel's balance. Either
+        // way that store's day must not be closed.
         $intoDrawer = $transactionType === 'payment' && $paymentMethod === 'cash' && $locationId !== null;
-        if ($intoDrawer) {
+        $ontoChannel = $transactionType === 'payment' && $paymentMethod !== 'cash' && $locationId !== null && $channelId !== null;
+        if ($intoDrawer || $ontoChannel) {
             WalletShiftGuard::ensureDateNotClosed($customer->domain, $locationId, today()->toDateString(), 'payment_method');
         }
 
@@ -88,11 +91,11 @@ class CreditService
 
         if ($transactionType === 'payment' && $locationId !== null) {
             $transaction->location_id = $locationId;
-            if ($intoDrawer) {
+            if ($intoDrawer || $ontoChannel) {
                 $transaction->wallet_cash_movement_id = WalletCashMovement::query()->create([
                     'domain' => $customer->domain,
                     'location_id' => $locationId,
-                    'payment_card_type_id' => null,
+                    'payment_card_type_id' => $ontoChannel ? $channelId : null,
                     'direction' => 'in',
                     'amount' => round(abs($amount), 2),
                     'kind' => WalletCashMovement::KIND_CREDIT_PAYMENT,

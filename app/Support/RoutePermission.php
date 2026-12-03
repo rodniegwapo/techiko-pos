@@ -26,6 +26,8 @@ class RoutePermission
         'register-shifts.index' => ['register-shifts.index', 'wallet-cash-ledger.index'],
         'wallet.cash-in-out' => ['wallet-cash-ledger.index'],
         'wallet.balances' => ['wallet-cash-ledger.index', 'payment-card-types.index'],
+        // How each balance is reached: whoever sees the balances (the controller checks it too).
+        'wallet.balances.breakdown' => ['wallet-cash-ledger.index'],
         // Ending the shift in one step (count + cash expenses + close) is ending the shift.
         'wallet-cash-ledger.close-shift' => ['wallet-cash-ledger.end-shift'],
         // A shift's sales, cash lines and counts open from Shifts & counts.
