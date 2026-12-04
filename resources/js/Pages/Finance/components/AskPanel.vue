@@ -5,6 +5,7 @@ import { IconSparkles, IconSend } from "@tabler/icons-vue";
 import { useDomainRoutes } from "@/Composables/useDomainRoutes";
 import { usePage } from "@inertiajs/vue3";
 import { answerSections } from "../composables/answerSections";
+import AnswerText from "./AnswerText.vue";
 
 /**
  * "Ask about your business": the owner types a question in their own words; the AI answers from
@@ -84,9 +85,9 @@ async function ask(text = question.value) {
                         <template v-else>
                             <template v-for="(section, j) in answerSections(turn.answer)" :key="j">
                                 <p v-if="section.heading" class="mb-1 mt-2 text-xs font-semibold uppercase text-gray-500">{{ section.heading }}</p>
-                                <p v-for="(p, k) in section.paragraphs" :key="`p${k}`" class="mb-1">{{ p }}</p>
+                                <p v-for="(p, k) in section.paragraphs" :key="`p${k}`" class="mb-1"><AnswerText :text="p" /></p>
                                 <ul v-if="section.bullets.length" class="list-disc space-y-1 pl-5">
-                                    <li v-for="(b, k) in section.bullets" :key="`b${k}`">{{ b }}</li>
+                                    <li v-for="(b, k) in section.bullets" :key="`b${k}`"><AnswerText :text="b" /></li>
                                 </ul>
                             </template>
                         </template>

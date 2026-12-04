@@ -13,6 +13,7 @@ import { useGlobalVariables } from "@/Composables/useGlobalVariable";
 import { usePermissionsV2 } from "@/Composables/usePermissionV2";
 import MetricCard from "./components/MetricCard.vue";
 import { answerSections } from "./composables/answerSections";
+import AnswerText from "./components/AnswerText.vue";
 
 const props = defineProps({
     reviews: { type: Array, default: () => [] },
@@ -94,9 +95,9 @@ const summary = computed(() => answerSections(props.selected?.ai_summary));
                                 <h3 class="flex items-center gap-2 text-sm font-semibold text-blue-700"><IconSparkles :size="16" /> Summary</h3>
                                 <template v-for="(section, i) in summary" :key="i">
                                     <p v-if="section.heading" class="mt-2 text-xs font-semibold uppercase text-gray-500">{{ section.heading }}</p>
-                                    <p v-for="(p, j) in section.paragraphs" :key="`p${j}`">{{ p }}</p>
+                                    <p v-for="(p, j) in section.paragraphs" :key="`p${j}`"><AnswerText :text="p" /></p>
                                     <ul v-if="section.bullets.length" class="list-disc space-y-1 pl-5">
-                                        <li v-for="(b, j) in section.bullets" :key="`b${j}`">{{ b }}</li>
+                                        <li v-for="(b, j) in section.bullets" :key="`b${j}`"><AnswerText :text="b" /></li>
                                     </ul>
                                 </template>
                             </section>

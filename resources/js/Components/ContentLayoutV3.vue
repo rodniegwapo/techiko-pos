@@ -7,16 +7,17 @@ defineProps({
     filterMainClass: {
         type: String,
         default:
-            "flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between mb-3 w-full",
+            "flex flex-col gap-2 mb-3 w-full",
     },
     filterClass: {
         type: String,
-        default: "flex min-w-0 w-full sm:flex-1 justify-end",
+        default: "flex min-w-0 w-full",
     },
 });
 </script>
 
-<!-- Fills the height it is given; the products scroll inside the card (bottom room for the checkout bar). -->
+<!-- The phone layout of the POS (below md): the title sits above the search row, which gets the full width.
+     Fills the height it is given; the products scroll inside the card (bottom room for the checkout bar). -->
 <template>
     <div class="flex w-full min-w-0 min-h-0 flex-1 flex-col">
         <div

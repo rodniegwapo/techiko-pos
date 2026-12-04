@@ -1967,7 +1967,7 @@ watch(
                                     <template #icon>
                                         <CloudDownloadOutlined />
                                     </template>
-                                    <span class="hidden sm:inline">
+                                    <span class="hidden md:inline">
                                         Sync for offline
                                     </span>
                                 </a-button>

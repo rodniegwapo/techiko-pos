@@ -6,6 +6,7 @@ import { IconSparkles } from "@tabler/icons-vue";
 import { useDomainRoutes } from "@/Composables/useDomainRoutes";
 import { usePage } from "@inertiajs/vue3";
 import { answerSections } from "../composables/answerSections";
+import AnswerText from "./AnswerText.vue";
 
 /**
  * "Explain this": asks the AI assistant to put the figures on the page into plain words.
@@ -134,9 +135,9 @@ function switchLanguage() {
                 <h3 v-if="section.heading" class="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-500">
                     {{ section.heading }}
                 </h3>
-                <p v-for="(p, j) in section.paragraphs" :key="`p${j}`" class="mb-2">{{ p }}</p>
+                <p v-for="(p, j) in section.paragraphs" :key="`p${j}`" class="mb-2"><AnswerText :text="p" /></p>
                 <ul v-if="section.bullets.length" class="list-disc space-y-1 pl-5">
-                    <li v-for="(b, j) in section.bullets" :key="`b${j}`">{{ b }}</li>
+                    <li v-for="(b, j) in section.bullets" :key="`b${j}`"><AnswerText :text="b" /></li>
                 </ul>
             </section>
             <p class="border-t border-gray-100 pt-3 text-xs text-gray-500">{{ answer.disclaimer }}</p>
